@@ -1,0 +1,504 @@
+import React, { useEffect, useState } from 'react';
+import { Copy, Check, Plus, Trash2, X } from 'lucide-react';
+import type {
+  ProjectSummary,
+  Role,
+  Team,
+  TeamInvite,
+  TeamMember,
+  User,
+} from '../../shared/types';
+import { api } from '../lib/api';
+
+interface TeamModalProps {
+  user: User;
+  teams: Team[];
+  projects: ProjectSummary[];
+  activeTeamId: string | null;
+  pendingInvites: Array<TeamInvite & { teamName: string }>;
+  onWorkspaceChanged: (selectProjectId?: string) => Promise<void>;
+  onClose: () => void;
+}
+
+export function TeamModal({
+  user,
+  teams,
+  projects,
+  activeTeamId,
+  pendingInvites,
+  onWorkspaceChanged,
+  onClose,
+}: TeamModalProps) {
+  const [selectedTeamId, setSelectedTeamId] = useState<string>(
+    activeTeamId || teams[0]?.id || '',
+  );
+  const [members, setMembers] = useState<TeamMember[]>([]);
+  const [invites, setInvites] = useState<TeamInvite[]>([]);
+  const [myRole, setMyRole] = useState<Role>('viewer');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState<Role>('member');
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const [newTeamName, setNewTeamName] = useState('');
+  const [newProjName, setNewProjName] = useState('');
+  const [newProjKey, setNewProjKey] = useState('');
+
+  const loadTeamDetails = async (teamId: string) => {
+    if (!teamId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await api.getTeamDetails(teamId);
+      setMembers(data.members);
+      setInvites(data.invites);
+      setMyRole(data.myRole);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load team details.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadTeamDetails(selectedTeamId);
+  }, [selectedTeamId]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const handleInvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setMessage(null);
+    try {
+      await api.createInvite(selectedTeamId, inviteEmail, inviteRole);
+      setInviteEmail('');
+      setMessage('Invite created. Share the link below or have them sign in with that email.');
+      await loadTeamDetails(selectedTeamId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not send invite.');
+    }
+  };
+
+  const handleRevokeInvite = async (inviteId: string) => {
+    try {
+      await api.revokeInvite(selectedTeamId, inviteId);
+      await loadTeamDetails(selectedTeamId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not revoke invite.');
+    }
+  };
+
+  const handleAcceptInvite = async (token: string) => {
+    setError(null);
+    try {
+      const res = await api.acceptInvite(token);
+      await onWorkspaceChanged();
+      setSelectedTeamId(res.teamId);
+      setMessage('Joined team successfully.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not accept invite.');
+    }
+  };
+
+  const handleChangeRole = async (memberUserId: string, role: Role) => {
+    setError(null);
+    try {
+      await api.updateMemberRole(selectedTeamId, memberUserId, role);
+      await loadTeamDetails(selectedTeamId);
+      await onWorkspaceChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update role.');
+    }
+  };
+
+  const handleRemoveMember = async (memberUserId: string) => {
+    setError(null);
+    try {
+      await api.removeMember(selectedTeamId, memberUserId);
+      await loadTeamDetails(selectedTeamId);
+      await onWorkspaceChanged();
+      setMessage('Member removed and disconnected from active sessions.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not remove member.');
+    }
+  };
+
+  const handleCreateTeam = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newTeamName.trim()) return;
+    setError(null);
+    try {
+      const { team } = await api.createTeam(newTeamName.trim());
+      setNewTeamName('');
+      await onWorkspaceChanged();
+      setSelectedTeamId(team.id);
+      setMessage(`Created team "${team.name}".`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not create team.');
+    }
+  };
+
+  const handleCreateProject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newProjName.trim() || !newProjKey.trim()) return;
+    setError(null);
+    try {
+      const { project } = await api.createProject(selectedTeamId, newProjName, newProjKey);
+      setNewProjName('');
+      setNewProjKey('');
+      await onWorkspaceChanged(project.id);
+      setMessage(`Created project ${project.name} (${project.keyPrefix}).`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not create project.');
+    }
+  };
+
+  const copyToken = (id: string, token: string) => {
+    const inviteUrl = `${window.location.origin}/?invite=${token}`;
+    navigator.clipboard?.writeText(inviteUrl).catch(() => {});
+    setCopiedId(id);
+    window.setTimeout(() => setCopiedId(null), 2000);
+  };
+
+  const selectedTeam = teams.find((t) => t.id === selectedTeamId);
+  const teamProjects = projects.filter((p) => p.teamId === selectedTeamId);
+  const isOwner = myRole === 'owner';
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C2430]/35 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Teams and members"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-[780px] max-h-[90vh] bg-white border border-[#E3E6EB] rounded-lg shadow-[0_20px_50px_rgba(28,36,48,0.18)] flex flex-col overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between px-6 py-4 border-b border-[#E3E6EB]">
+          <div>
+            <h2 className="text-[16px] font-semibold text-[#1C2430]">Teams &amp; projects</h2>
+            <p className="text-[12px] text-[#5B6472]">
+              Signed in as {user.name} ({user.email})
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close teams dialog"
+            className="p-1.5 rounded-lg border border-[#E3E6EB] bg-white text-[#5B6472] hover:text-[#1C2430] cursor-pointer"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto grid grid-cols-1 md:grid-cols-[220px_1fr]">
+          {/* Team list sidebar */}
+          <div className="p-4 border-b md:border-b-0 md:border-r border-[#E3E6EB] bg-[#F7F8FA]/60 space-y-4">
+            <div className="space-y-1">
+              <div className="px-2 text-[12px] font-medium text-[#5B6472] mb-1">Your teams</div>
+              {teams.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setSelectedTeamId(t.id)}
+                  className={`w-full px-2.5 py-2 rounded-lg text-left text-[13px] cursor-pointer ${
+                    t.id === selectedTeamId
+                      ? 'bg-white border border-[#E3E6EB] font-medium text-[#1C2430] shadow-[0_1px_2px_rgba(28,36,48,0.04)]'
+                      : 'text-[#5B6472] hover:text-[#1C2430] hover:bg-white/60 border border-transparent'
+                  }`}
+                >
+                  <div className="truncate">{t.name}</div>
+                  <div className="text-[11px] text-[#5B6472] tabular-nums">
+                    {t.role} · {t.memberCount} {t.memberCount === 1 ? 'member' : 'members'}
+                  </div>
+                </button>
+              ))}
+            </div>
+
+            <form onSubmit={handleCreateTeam} className="pt-3 border-t border-[#E3E6EB] space-y-2">
+              <label htmlFor="new-team" className="block text-[12px] font-medium text-[#5B6472]">
+                New team
+              </label>
+              <input
+                id="new-team"
+                type="text"
+                value={newTeamName}
+                onChange={(e) => setNewTeamName(e.target.value)}
+                placeholder="Product Eng"
+                className="w-full h-8 px-2.5 rounded-lg border border-[#E3E6EB] bg-white text-[13px] text-[#1C2430] placeholder:text-[#86909F]"
+              />
+              <button
+                type="submit"
+                disabled={!newTeamName.trim()}
+                className="w-full h-8 px-3 rounded-lg border border-[#E3E6EB] bg-white text-[12px] font-medium text-[#1C2430] hover:border-[#2F6FED] hover:text-[#2F6FED] disabled:opacity-50 flex items-center justify-center gap-1 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Create team</span>
+              </button>
+            </form>
+          </div>
+
+          {/* Right detail panel */}
+          <div className="p-6 space-y-6">
+            {pendingInvites.length > 0 && (
+              <div className="p-3 rounded-lg border border-[#C6DAF9] bg-[#EEF3FE] space-y-2">
+                <div className="text-[13px] font-medium text-[#1C2430]">
+                  Pending invites for your email
+                </div>
+                {pendingInvites.map((inv) => (
+                  <div
+                    key={inv.id}
+                    className="flex items-center justify-between gap-2 text-[13px]"
+                  >
+                    <span className="text-[#1C2430]">
+                      Join <strong>{inv.teamName}</strong> as {inv.role}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleAcceptInvite(inv.token)}
+                      className="h-7 px-3 rounded-lg bg-[#2F6FED] text-white text-[12px] font-medium hover:bg-[#255CD0] cursor-pointer"
+                    >
+                      Accept
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {error && (
+              <div
+                role="alert"
+                className="p-3 rounded-lg border border-[#F3C6C6] bg-[#FDF2F2] text-[13px] text-[#991B1B]"
+              >
+                {error}
+              </div>
+            )}
+            {message && (
+              <div className="p-3 rounded-lg border border-[#BCE3C8] bg-[#F2FBF5] text-[13px] text-[#166534]">
+                {message}
+              </div>
+            )}
+
+            {selectedTeam && (
+              <>
+                {/* Projects in team */}
+                <div className="space-y-3">
+                  <h3 className="text-[14px] font-semibold text-[#1C2430]">
+                    Projects in {selectedTeam.name}
+                  </h3>
+                  {teamProjects.length > 0 ? (
+                    <div className="divide-y divide-[#E3E6EB] border border-[#E3E6EB] rounded-lg">
+                      {teamProjects.map((p) => (
+                        <div
+                          key={p.id}
+                          className="px-3 py-2 flex items-center justify-between text-[13px]"
+                        >
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-[12px] text-[#5B6472]">
+                              {p.keyPrefix}
+                            </span>
+                            <span className="font-medium text-[#1C2430]">{p.name}</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await onWorkspaceChanged(p.id);
+                              onClose();
+                            }}
+                            className="text-[12px] text-[#2F6FED] font-medium hover:underline cursor-pointer"
+                          >
+                            Open board
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-[13px] text-[#5B6472]">No projects in this team yet.</p>
+                  )}
+
+                  {myRole !== 'viewer' && (
+                    <form
+                      onSubmit={handleCreateProject}
+                      className="flex flex-col sm:flex-row gap-2"
+                    >
+                      <input
+                        type="text"
+                        value={newProjName}
+                        onChange={(e) => setNewProjName(e.target.value)}
+                        placeholder="Project name"
+                        className="flex-1 h-9 px-3 rounded-lg border border-[#E3E6EB] bg-white text-[13px] text-[#1C2430] placeholder:text-[#86909F]"
+                      />
+                      <input
+                        type="text"
+                        value={newProjKey}
+                        onChange={(e) =>
+                          setNewProjKey(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))
+                        }
+                        placeholder="KEY"
+                        aria-label="Project key prefix"
+                        className="w-full sm:w-[88px] h-9 px-3 rounded-lg border border-[#E3E6EB] bg-white font-mono text-[13px] text-[#1C2430] placeholder:text-[#86909F]"
+                      />
+                      <button
+                        type="submit"
+                        disabled={!newProjName.trim() || newProjKey.trim().length < 2}
+                        className="h-9 px-3 rounded-lg bg-[#2F6FED] text-white text-[13px] font-medium hover:bg-[#255CD0] disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                      >
+                        Create project
+                      </button>
+                    </form>
+                  )}
+                </div>
+
+                {/* Members */}
+                <div className="space-y-3 pt-4 border-t border-[#E3E6EB]">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-[14px] font-semibold text-[#1C2430]">Members</h3>
+                    <span className="text-[12px] text-[#5B6472] tabular-nums">
+                      {members.length}
+                    </span>
+                  </div>
+
+                  {loading ? (
+                    <p className="text-[13px] text-[#5B6472]">Loading members...</p>
+                  ) : (
+                    <div className="divide-y divide-[#E3E6EB] border border-[#E3E6EB] rounded-lg">
+                      {members.map((m) => (
+                        <div
+                          key={m.userId}
+                          className="px-3 py-2.5 flex items-center justify-between gap-3 text-[13px]"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-medium text-[#1C2430] truncate">
+                              {m.name} {m.userId === user.id && <span className="text-[#5B6472] font-normal">(you)</span>}
+                            </div>
+                            <div className="text-[12px] text-[#5B6472] truncate">{m.email}</div>
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            {isOwner ? (
+                              <select
+                                aria-label={`Role for ${m.name}`}
+                                value={m.role}
+                                onChange={(e) => handleChangeRole(m.userId, e.target.value as Role)}
+                                className="h-8 px-2 rounded-lg border border-[#E3E6EB] bg-white text-[12px] text-[#1C2430] cursor-pointer"
+                              >
+                                <option value="owner">Owner</option>
+                                <option value="member">Member</option>
+                                <option value="viewer">Viewer (read-only)</option>
+                              </select>
+                            ) : (
+                              <span className="text-[12px] text-[#5B6472] capitalize">{m.role}</span>
+                            )}
+
+                            {(isOwner || m.userId === user.id) && members.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveMember(m.userId)}
+                                aria-label={`Remove ${m.name}`}
+                                className="p-1.5 rounded-lg text-[#5B6472] hover:text-[#B91C1C] hover:bg-[#FDF2F2] cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Invite form (owner only) */}
+                {isOwner && (
+                  <div className="space-y-3 pt-4 border-t border-[#E3E6EB]">
+                    <h3 className="text-[14px] font-semibold text-[#1C2430]">Invite member</h3>
+                    <form onSubmit={handleInvite} className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="email"
+                        required
+                        value={inviteEmail}
+                        onChange={(e) => setInviteEmail(e.target.value)}
+                        placeholder="teammate@company.com"
+                        className="flex-1 h-9 px-3 rounded-lg border border-[#E3E6EB] bg-white text-[13px] text-[#1C2430] placeholder:text-[#86909F]"
+                      />
+                      <select
+                        aria-label="Invited role"
+                        value={inviteRole}
+                        onChange={(e) => setInviteRole(e.target.value as Role)}
+                        className="h-9 px-2.5 rounded-lg border border-[#E3E6EB] bg-white text-[13px] text-[#1C2430] cursor-pointer"
+                      >
+                        <option value="member">Member</option>
+                        <option value="viewer">Viewer (read-only)</option>
+                        <option value="owner">Owner</option>
+                      </select>
+                      <button
+                        type="submit"
+                        className="h-9 px-3 rounded-lg bg-[#2F6FED] text-white text-[13px] font-medium hover:bg-[#255CD0] whitespace-nowrap cursor-pointer"
+                      >
+                        Send invite
+                      </button>
+                    </form>
+
+                    {invites.length > 0 && (
+                      <div className="divide-y divide-[#E3E6EB] border border-[#E3E6EB] rounded-lg">
+                        {invites.map((inv) => (
+                          <div
+                            key={inv.id}
+                            className="px-3 py-2 flex items-center justify-between gap-2 text-[12px]"
+                          >
+                            <div className="min-w-0">
+                              <span className="font-medium text-[#1C2430]">{inv.email}</span>
+                              <span className="mx-1.5 text-[#CBD1DB]">·</span>
+                              <span className="text-[#5B6472] capitalize">{inv.role}</span>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => copyToken(inv.id, inv.token)}
+                                className="inline-flex items-center gap-1 text-[#2F6FED] hover:underline cursor-pointer"
+                              >
+                                {copiedId === inv.id ? (
+                                  <>
+                                    <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                                    <span>Copied</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                                    <span>Copy link</span>
+                                  </>
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleRevokeInvite(inv.id)}
+                                className="text-[#5B6472] hover:text-[#B91C1C] cursor-pointer"
+                              >
+                                Revoke
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

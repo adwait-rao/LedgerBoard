@@ -1,0 +1,24 @@
+name = "ledgerboard-worker"
+main = "src/index.ts"
+compatibility_date = "2025-04-01"
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = "../dist"
+binding = "ASSETS"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "ledgerboard-d1"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+
+[[durable_objects.bindings]]
+name = "PROJECT_DO"
+class_name = "ProjectDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["ProjectDO"]
+
+[vars]
+APP_URL = "https://ledgerboard.example.workers.dev"

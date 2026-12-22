@@ -1,0 +1,6 @@
+{
+  "name": "LedgerBoard",
+  "description": "Lightweight real-time Kanban project board with team roles and linked project decision log.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

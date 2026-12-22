@@ -1,0 +1,120 @@
+import type {
+  ProjectSnapshot,
+  ProjectSummary,
+  Role,
+  Team,
+  TeamInvite,
+  TeamMember,
+  User,
+} from '../../shared/types';
+
+export function isTrustedOAuthOrigin(origin: string): boolean {
+  return origin === window.location.origin;
+}
+
+export interface AuthMeResponse {
+  user: User;
+  teams: Team[];
+  projects: ProjectSummary[];
+  pendingInvites: Array<TeamInvite & { teamName: string }>;
+}
+
+export interface TeamDetailsResponse {
+  teamId: string;
+  myRole: Role;
+  members: TeamMember[];
+  invites: TeamInvite[];
+}
+
+async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(init?.headers || {}),
+    },
+    ...init,
+  });
+
+  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (!res.ok) {
+    throw new Error(data.error || `Request failed (${res.status})`);
+  }
+  return data;
+}
+
+export const api = {
+  getAuthConfig: () =>
+    requestJson<{ githubConfigured: boolean; redirectUri: string }>('/api/auth/config'),
+
+  getOAuthUrl: () => requestJson<{ url: string }>('/api/auth/url'),
+
+  getAuthStatus: () => requestJson<{ connected: boolean }>('/api/auth/status'),
+
+  getMe: () => requestJson<AuthMeResponse>('/api/auth/me'),
+
+  register: (payload: { name: string; email: string; password: string }) =>
+    requestJson<{ user: User }>('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  login: (payload: { email: string; password: string }) =>
+    requestJson<{ user: User }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  logout: () =>
+    requestJson<{ ok: boolean }>('/api/auth/logout', {
+      method: 'POST',
+    }),
+
+  getTeamDetails: (teamId: string) =>
+    requestJson<TeamDetailsResponse>(`/api/teams/${encodeURIComponent(teamId)}/details`),
+
+  createTeam: (name: string) =>
+    requestJson<{ team: Team }>('/api/teams', {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    }),
+
+  createInvite: (teamId: string, email: string, role: Role) =>
+    requestJson<{ invite: TeamInvite }>(`/api/teams/${encodeURIComponent(teamId)}/invites`, {
+      method: 'POST',
+      body: JSON.stringify({ email, role }),
+    }),
+
+  revokeInvite: (teamId: string, inviteId: string) =>
+    requestJson<{ ok: boolean }>(
+      `/api/teams/${encodeURIComponent(teamId)}/invites/${encodeURIComponent(inviteId)}/revoke`,
+      { method: 'POST' },
+    ),
+
+  acceptInvite: (token: string) =>
+    requestJson<{ ok: boolean; teamId: string; role: Role }>(
+      `/api/invites/${encodeURIComponent(token)}/accept`,
+      { method: 'POST' },
+    ),
+
+  updateMemberRole: (teamId: string, userId: string, role: Role) =>
+    requestJson<{ ok: boolean }>(
+      `/api/teams/${encodeURIComponent(teamId)}/members/${encodeURIComponent(userId)}`,
+      { method: 'PATCH', body: JSON.stringify({ role }) },
+    ),
+
+  removeMember: (teamId: string, userId: string) =>
+    requestJson<{ ok: boolean }>(
+      `/api/teams/${encodeURIComponent(teamId)}/members/${encodeURIComponent(userId)}`,
+      { method: 'DELETE' },
+    ),
+
+  createProject: (teamId: string, name: string, keyPrefix: string) =>
+    requestJson<{ project: ProjectSummary }>('/api/projects', {
+      method: 'POST',
+      body: JSON.stringify({ teamId, name, keyPrefix }),
+    }),
+
+  getProjectSnapshot: (projectId: string) =>
+    requestJson<ProjectSnapshot>(`/api/projects/${encodeURIComponent(projectId)}/snapshot`),
+};
