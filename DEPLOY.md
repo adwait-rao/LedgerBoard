@@ -1,4 +1,4 @@
-# LedgerBoard: Free Cloudflare Workers Deployment Guide
+# LedgerBoard :- Free Cloudflare Workers Deployment Guide
 
 Your `/cloudflare/` folder is now a **complete** Cloudflare Workers backend with:
 - **Static Assets** serving the built React app (`dist/`) with SPA fallback
