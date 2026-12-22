@@ -36,10 +36,28 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
     ...init,
   });
 
-  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) {
-    throw new Error(data.error || `Request failed (${res.status})`);
+  const contentType = res.headers.get('content-type') || '';
+  const isJson = contentType.includes('application/json');
+
+  let data: (T & { error?: string }) | null = null;
+  if (isJson) {
+    try {
+      data = (await res.json()) as T & { error?: string };
+    } catch {
+      data = null;
+    }
   }
+
+  if (!res.ok) {
+    throw new Error(data?.error || `Request failed (${res.status})`);
+  }
+
+  if (!isJson || data === null || typeof data !== 'object') {
+    throw new Error(
+      `API endpoint ${url} did not return JSON. Make sure your host routes /api/*, /auth/*, and /ws/* to the backend Worker or server.`,
+    );
+  }
+
   return data;
 }
 

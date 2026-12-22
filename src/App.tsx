@@ -47,10 +47,15 @@ export default function App() {
   const loadWorkspace = useCallback(async (selectProjectId?: string) => {
     try {
       const data = await api.getMe();
+      if (!data?.user || !Array.isArray(data.teams) || !Array.isArray(data.projects)) {
+        throw new Error('Invalid workspace response');
+      }
+      const nextProjects = data.projects;
+      const nextInvites = Array.isArray(data.pendingInvites) ? data.pendingInvites : [];
       setUser(data.user);
       setTeams(data.teams);
-      setProjects(data.projects);
-      setPendingInvites(data.pendingInvites);
+      setProjects(nextProjects);
+      setPendingInvites(nextInvites);
 
       // Handle ?invite=<token> query param automatically if signed in
       const urlParams = new URLSearchParams(window.location.search);
@@ -60,11 +65,14 @@ export default function App() {
           await api.acceptInvite(inviteToken);
           window.history.replaceState({}, '', window.location.pathname);
           const refreshed = await api.getMe();
-          setTeams(refreshed.teams);
-          setProjects(refreshed.projects);
-          setPendingInvites(refreshed.pendingInvites);
-          if (refreshed.projects.length > 0) {
-            setActiveProjectId(selectProjectId || refreshed.projects[0].id);
+          const refreshedProjects = Array.isArray(refreshed.projects) ? refreshed.projects : [];
+          setTeams(Array.isArray(refreshed.teams) ? refreshed.teams : []);
+          setProjects(refreshedProjects);
+          setPendingInvites(
+            Array.isArray(refreshed.pendingInvites) ? refreshed.pendingInvites : [],
+          );
+          if (refreshedProjects.length > 0) {
+            setActiveProjectId(selectProjectId || refreshedProjects[0].id);
           }
           setAuthLoading(false);
           return;
@@ -74,16 +82,17 @@ export default function App() {
       }
 
       setActiveProjectId((prev) => {
-        if (selectProjectId && data.projects.some((p) => p.id === selectProjectId)) {
+        if (selectProjectId && nextProjects.some((p) => p.id === selectProjectId)) {
           return selectProjectId;
         }
-        if (prev && data.projects.some((p) => p.id === prev)) return prev;
-        return data.projects[0]?.id || null;
+        if (prev && nextProjects.some((p) => p.id === prev)) return prev;
+        return nextProjects[0]?.id || null;
       });
     } catch {
       setUser(null);
       setTeams([]);
       setProjects([]);
+      setPendingInvites([]);
       setActiveProjectId(null);
     } finally {
       setAuthLoading(false);
