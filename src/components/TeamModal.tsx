@@ -47,6 +47,9 @@ export function TeamModal({
   const [newTeamName, setNewTeamName] = useState('');
   const [newProjName, setNewProjName] = useState('');
   const [newProjKey, setNewProjKey] = useState('');
+  const [confirmDeleteProjectId, setConfirmDeleteProjectId] = useState<string | null>(null);
+  const [confirmDeleteTeam, setConfirmDeleteTeam] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const loadTeamDetails = async (teamId: string) => {
     if (!teamId) return;
@@ -65,7 +68,15 @@ export function TeamModal({
   };
 
   useEffect(() => {
-    loadTeamDetails(selectedTeamId);
+    setConfirmDeleteProjectId(null);
+    setConfirmDeleteTeam(false);
+    if (selectedTeamId) {
+      loadTeamDetails(selectedTeamId);
+    } else {
+      setMembers([]);
+      setInvites([]);
+      setMyRole('viewer');
+    }
   }, [selectedTeamId]);
 
   useEffect(() => {
@@ -161,6 +172,40 @@ export function TeamModal({
       setMessage(`Created project ${project.name} (${project.keyPrefix}).`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not create project.');
+    }
+  };
+
+  const handleDeleteProject = async (project: ProjectSummary) => {
+    setError(null);
+    setMessage(null);
+    setDeleting(true);
+    try {
+      await api.deleteProject(project.id);
+      setConfirmDeleteProjectId(null);
+      await onWorkspaceChanged();
+      setMessage(`Deleted project "${project.name}".`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not delete project.');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleDeleteTeam = async (team: Team) => {
+    setError(null);
+    setMessage(null);
+    setDeleting(true);
+    try {
+      await api.deleteTeam(team.id);
+      setConfirmDeleteTeam(false);
+      const remaining = teams.filter((t) => t.id !== team.id);
+      setSelectedTeamId(remaining[0]?.id || '');
+      await onWorkspaceChanged();
+      setMessage(`Deleted team "${team.name}".`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not delete team.');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -312,24 +357,58 @@ export function TeamModal({
                       {teamProjects.map((p) => (
                         <div
                           key={p.id}
-                          className="px-3 py-2 flex items-center justify-between text-[13px]"
+                          className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[13px]"
                         >
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono text-[12px] text-[#5B6472]">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="font-mono text-[12px] text-[#5B6472] shrink-0">
                               {p.keyPrefix}
                             </span>
-                            <span className="font-medium text-[#1C2430]">{p.name}</span>
+                            <span className="font-medium text-[#1C2430] truncate">{p.name}</span>
                           </div>
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              await onWorkspaceChanged(p.id);
-                              onClose();
-                            }}
-                            className="text-[12px] text-[#2F6FED] font-medium hover:underline cursor-pointer"
-                          >
-                            Open board
-                          </button>
+                          {confirmDeleteProjectId === p.id ? (
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <span className="text-[12px] text-[#991B1B]">Delete?</span>
+                              <TextureButton
+                                variant="destructive"
+                                size="xs"
+                                disabled={deleting}
+                                onClick={() => handleDeleteProject(p)}
+                              >
+                                {deleting ? 'Deleting...' : 'Confirm'}
+                              </TextureButton>
+                              <TextureButton
+                                variant="minimal"
+                                size="xs"
+                                disabled={deleting}
+                                onClick={() => setConfirmDeleteProjectId(null)}
+                              >
+                                Cancel
+                              </TextureButton>
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await onWorkspaceChanged(p.id);
+                                  onClose();
+                                }}
+                                className="text-[12px] text-[#2F6FED] font-medium hover:underline cursor-pointer"
+                              >
+                                Open board
+                              </button>
+                              {isOwner && (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteProjectId(p.id)}
+                                  aria-label={`Delete project ${p.name}`}
+                                  className="p-1.5 rounded-lg text-[#5B6472] hover:text-[#B91C1C] hover:bg-[#FDF2F2] cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                </button>
+                              )}
+                            </div>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -503,6 +582,57 @@ export function TeamModal({
                             </div>
                           </div>
                         ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Delete team (owner only) */}
+                {isOwner && (
+                  <div className="space-y-3 pt-4 border-t border-[#E3E6EB]">
+                    <h3 className="text-[14px] font-semibold text-[#991B1B]">Delete team</h3>
+                    {confirmDeleteTeam ? (
+                      <div className="p-3 rounded-lg border border-[#F3C6C6] bg-[#FDF2F2] space-y-3 text-[13px]">
+                        <p className="text-[#991B1B]">
+                          Permanently delete <strong>{selectedTeam.name}</strong>, all{' '}
+                          <strong>{teamProjects.length}</strong>{' '}
+                          {teamProjects.length === 1 ? 'project' : 'projects'}, tickets, comments,
+                          and decisions? Active sessions will be disconnected immediately.
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <TextureButton
+                            variant="destructive"
+                            size="sm"
+                            disabled={deleting}
+                            onClick={() => handleDeleteTeam(selectedTeam)}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>{deleting ? 'Deleting team...' : 'Confirm delete team'}</span>
+                          </TextureButton>
+                          <TextureButton
+                            variant="minimal"
+                            size="sm"
+                            disabled={deleting}
+                            onClick={() => setConfirmDeleteTeam(false)}
+                          >
+                            Cancel
+                          </TextureButton>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <p className="text-[12px] text-[#5B6472]">
+                          Permanently remove this team and all of its projects and board data.
+                        </p>
+                        <TextureButton
+                          variant="destructive"
+                          size="sm"
+                          onClick={() => setConfirmDeleteTeam(true)}
+                          className="shrink-0 w-full sm:w-auto"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Delete team</span>
+                        </TextureButton>
                       </div>
                     )}
                   </div>

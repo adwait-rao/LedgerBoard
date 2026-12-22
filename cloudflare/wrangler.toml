@@ -23,7 +23,8 @@ class_name = "ProjectDO"
 tag = "v1"
 new_sqlite_classes = ["ProjectDO"]
 
-# Optional: set APP_URL to your deployed workers.dev or custom domain.
-# If omitted or left empty, the Worker derives the origin dynamically from the request.
-[vars]
-APP_URL = ""
+# Optional: set APP_URL either here (uncomment) OR in Cloudflare Dashboard
+# (Settings -> Variables and Secrets). Left commented out so deploys do not
+# overwrite a value set in the dashboard.
+# [vars]
+# APP_URL = "https://ledgerboard.<your-subdomain>.workers.dev"

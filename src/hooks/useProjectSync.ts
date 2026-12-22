@@ -404,6 +404,12 @@ export function useProjectSync(
     });
   }, []);
 
+  const applyServerSnapshot = useCallback((nextSnapshot: ProjectSnapshot) => {
+    lastSeqRef.current = Math.max(lastSeqRef.current, nextSnapshot.seq);
+    snapshotRef.current = nextSnapshot;
+    setSnapshot(nextSnapshot);
+  }, []);
+
   const dismissToast = useCallback(() => setToast(null), []);
 
   return {
@@ -415,6 +421,7 @@ export function useProjectSync(
     descriptionConflict,
     clearDescriptionConflict,
     mutate,
+    applyServerSnapshot,
     disconnect,
     reconnect,
     showToast,

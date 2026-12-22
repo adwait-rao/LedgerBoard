@@ -5,7 +5,7 @@ import dotenv from 'dotenv';
 import express from 'express';
 import { createServer as createViteServer } from 'vite';
 import { WebSocketServer } from 'ws';
-import type { ClientWsMessage, Role } from './shared/types.ts';
+import type { ClientWsMessage, CsvImportRequest, Role } from './shared/types.ts';
 import {
   SESSION_COOKIE_NAME,
   SESSION_TTL_MS,
@@ -306,6 +306,23 @@ app.post('/api/teams', (req, res) => {
   res.status(201).json({ team: result.team });
 });
 
+app.delete('/api/teams/:teamId', (req, res) => {
+  if (!checkMutationOrigin(req, res)) return;
+  const user = getAuthenticatedUser(req);
+  if (!user) {
+    res.status(401).json({ error: 'Not authenticated' });
+    return;
+  }
+  const teamId = req.params['teamId'];
+  const result = d1Store.deleteTeam(user.id, teamId);
+  if (result.error) {
+    res.status(result.status || 400).json({ error: result.error });
+    return;
+  }
+  roomManager.destroyProjects(result.projectIds || [], 'Team deleted');
+  res.json({ ok: true });
+});
+
 app.post('/api/teams/:teamId/invites', (req, res) => {
   if (!checkMutationOrigin(req, res)) return;
   const user = getAuthenticatedUser(req);
@@ -410,6 +427,59 @@ app.post('/api/projects', (req, res) => {
   // Initialize its dedicated SQLite room
   roomManager.getRoom(result.project.id);
   res.status(201).json({ project: result.project });
+});
+
+app.delete('/api/projects/:projectId', (req, res) => {
+  if (!checkMutationOrigin(req, res)) return;
+  const user = getAuthenticatedUser(req);
+  if (!user) {
+    res.status(401).json({ error: 'Not authenticated' });
+    return;
+  }
+  const projectId = req.params['projectId'];
+  const result = d1Store.deleteProject(user.id, projectId);
+  if (result.error) {
+    res.status(result.status || 400).json({ error: result.error });
+    return;
+  }
+  roomManager.destroyProject(projectId, 'Project deleted');
+  res.json({ ok: true });
+});
+
+app.post('/api/projects/:projectId/import-csv', (req, res) => {
+  if (!checkMutationOrigin(req, res)) return;
+  const user = getAuthenticatedUser(req);
+  if (!user) {
+    res.status(401).json({ error: 'Not authenticated' });
+    return;
+  }
+  const projectId = req.params['projectId'];
+  const membership = d1Store.getUserRoleInProject(user.id, projectId);
+  if (!membership) {
+    res.status(403).json({ error: 'Not authorized to access this project.' });
+    return;
+  }
+  if (membership.role === 'viewer') {
+    res.status(403).json({ error: 'Viewers have read-only access and cannot import tickets.' });
+    return;
+  }
+  const room = roomManager.getRoom(projectId);
+  if (!room) {
+    res.status(404).json({ error: 'Project not found.' });
+    return;
+  }
+  const body = (req.body || {}) as Partial<CsvImportRequest>;
+  const imported = room.importCsv(
+    { id: user.id, name: user.name },
+    body.mode as CsvImportRequest['mode'],
+    Array.isArray(body.tickets) ? body.tickets : [],
+    body.mutationId,
+  );
+  if (imported.error || !imported.result) {
+    res.status(imported.status || 400).json({ error: imported.error || 'Import failed.' });
+    return;
+  }
+  res.json(imported.result);
 });
 
 app.get('/api/projects/:projectId/snapshot', (req, res) => {

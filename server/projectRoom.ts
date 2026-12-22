@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -5,6 +6,9 @@ import type WebSocket from 'ws';
 import { generateKeyBetween, sortByPosition } from '../shared/fractional.ts';
 import type {
   Column,
+  CsvImportMode,
+  CsvImportResult,
+  CsvImportTicketInput,
   Decision,
   MutationAction,
   Priority,
@@ -34,6 +38,7 @@ interface ConnectedClient {
 export class ProjectRoom {
   readonly projectId: string;
   readonly keyPrefix: string;
+  private dbPath: string;
   private db: DatabaseSync;
   private clients = new Set<ConnectedClient>();
 
@@ -44,8 +49,8 @@ export class ProjectRoom {
       fs.mkdirSync(PROJECTS_DIR, { recursive: true });
     }
     const safeId = projectId.replace(/[^a-zA-Z0-9_-]/g, '');
-    const dbPath = path.join(PROJECTS_DIR, `${safeId}.sqlite`);
-    this.db = new DatabaseSync(dbPath);
+    this.dbPath = path.join(PROJECTS_DIR, `${safeId}.sqlite`);
+    this.db = new DatabaseSync(this.dbPath);
     this.db.exec('PRAGMA journal_mode = WAL;');
     this.db.exec('PRAGMA foreign_keys = ON;');
     this.initSchema(seedOwner);
@@ -954,6 +959,247 @@ export class ProjectRoom {
       });
     }
   }
+
+  destroy(reason: string) {
+    for (const client of Array.from(this.clients)) {
+      this.sendJson(client.ws, { type: 'kicked', reason });
+      this.clients.delete(client);
+      try {
+        client.ws.close(4003, reason);
+      } catch {
+        // ignore close errors
+      }
+    }
+    try {
+      this.db.close();
+    } catch {
+      // ignore close errors
+    }
+    for (const suffix of ['', '-wal', '-shm']) {
+      try {
+        const target = `${this.dbPath}${suffix}`;
+        if (fs.existsSync(target)) fs.unlinkSync(target);
+      } catch {
+        // ignore unlink errors
+      }
+    }
+  }
+
+  importCsv(
+    actor: { id: string; name: string },
+    mode: CsvImportMode,
+    rawTickets: CsvImportTicketInput[],
+    mutationIdRaw?: string,
+  ): { result?: CsvImportResult; error?: string; status?: number } {
+    if (!['append', 'overwrite_columns', 'overwrite_board'].includes(mode)) {
+      return { error: 'Invalid import mode.', status: 400 };
+    }
+    if (!Array.isArray(rawTickets) || rawTickets.length === 0) {
+      return { error: 'Provide at least one ticket row to import.', status: 400 };
+    }
+    if (rawTickets.length > 500) {
+      return { error: 'Import is limited to 500 tickets at a time.', status: 400 };
+    }
+
+    const cleanedTickets = rawTickets
+      .map((t) => ({
+        title: String(t.title || '').trim().slice(0, 160),
+        description: String(t.description || '').slice(0, 10000),
+        columnTitle: String(t.columnTitle || 'To do').trim().slice(0, 60) || 'To do',
+        priority: (['low', 'medium', 'high', 'urgent'].includes(String(t.priority))
+          ? t.priority
+          : 'medium') as Priority,
+        labels: Array.isArray(t.labels)
+          ? t.labels.map((l) => String(l).trim().slice(0, 40)).filter(Boolean).slice(0, 10)
+          : [],
+        assigneeId: t.assigneeId ? String(t.assigneeId) : null,
+      }))
+      .filter((t) => t.title.length > 0);
+
+    if (cleanedTickets.length === 0) {
+      return { error: 'No valid ticket rows with titles were found.', status: 400 };
+    }
+
+    const mutationId =
+      mutationIdRaw && typeof mutationIdRaw === 'string' && mutationIdRaw.length <= 128
+        ? mutationIdRaw
+        : `mut_csv_${crypto.randomUUID()}`;
+
+    const seen = this.db
+      .prepare('SELECT seq FROM processed_mutations WHERE mutation_id = ? LIMIT 1')
+      .get(mutationId);
+    if (seen) {
+      return {
+        result: {
+          ok: true,
+          mode,
+          importedCount: 0,
+          createdColumnsCount: 0,
+          removedTicketsCount: 0,
+          snapshot: this.getSnapshot(actor.id),
+        },
+      };
+    }
+
+    const now = new Date().toISOString();
+    let createdColumnsCount = 0;
+    let removedTicketsCount = 0;
+    let event: SyncEvent | null = null;
+
+    try {
+      this.db.exec('BEGIN IMMEDIATE;');
+
+      const colByLowerTitle = new Map<string, Column>();
+      const lastTicketPosByCol = new Map<string, string | null>();
+      let lastColPos: string | null = null;
+
+      if (mode === 'overwrite_board') {
+        const countRow = this.db.prepare('SELECT COUNT(*) AS cnt FROM tickets').get();
+        removedTicketsCount = Number(countRow?.['cnt'] ?? 0);
+        this.db.prepare('DELETE FROM tickets').run();
+        this.db.prepare('DELETE FROM columns').run();
+      } else {
+        const existingCols = sortByPosition(
+          this.db.prepare('SELECT * FROM columns').all().map((r) => this.mapColumn(r)),
+        );
+        for (const c of existingCols) {
+          colByLowerTitle.set(c.title.trim().toLowerCase(), c);
+          lastColPos = c.position;
+        }
+        const existingTickets = sortByPosition(
+          this.db.prepare('SELECT * FROM tickets').all().map((r) => this.mapTicket(r)),
+        );
+        for (const t of existingTickets) {
+          lastTicketPosByCol.set(t.columnId, t.position);
+        }
+      }
+
+      // Ensure all referenced columns exist in first-seen CSV order
+      const uniqueColTitles: string[] = [];
+      const seenColLower = new Set<string>();
+      for (const item of cleanedTickets) {
+        const key = item.columnTitle.toLowerCase();
+        if (!seenColLower.has(key)) {
+          seenColLower.add(key);
+          uniqueColTitles.push(item.columnTitle);
+        }
+      }
+
+      const insertCol = this.db.prepare(
+        'INSERT INTO columns (id, title, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+      );
+      for (const colTitle of uniqueColTitles) {
+        const key = colTitle.toLowerCase();
+        if (!colByLowerTitle.has(key)) {
+          const id = `col_${crypto.randomUUID().slice(0, 12)}`;
+          const position = generateKeyBetween(lastColPos, null);
+          lastColPos = position;
+          insertCol.run(id, colTitle, position, now, now);
+          const col: Column = { id, title: colTitle, position, createdAt: now, updatedAt: now };
+          colByLowerTitle.set(key, col);
+          lastTicketPosByCol.set(id, null);
+          createdColumnsCount += 1;
+        }
+      }
+
+      if (mode === 'overwrite_columns') {
+        for (const key of seenColLower) {
+          const col = colByLowerTitle.get(key);
+          if (!col) continue;
+          const cntRow = this.db
+            .prepare('SELECT COUNT(*) AS cnt FROM tickets WHERE column_id = ?')
+            .get(col.id);
+          removedTicketsCount += Number(cntRow?.['cnt'] ?? 0);
+          this.db.prepare('DELETE FROM tickets WHERE column_id = ?').run(col.id);
+          lastTicketPosByCol.set(col.id, null);
+        }
+      }
+
+      // Validate assignee IDs against current team members
+      const project = d1Store.getProject(this.projectId);
+      const validMemberIds = new Set(
+        project ? d1Store.listTeamMembers(project.teamId).map((m) => m.userId) : [],
+      );
+
+      const insertTicket = this.db.prepare(
+        `INSERT INTO tickets (id, ticket_key, title, description, description_version, column_id, position, assignee_id, priority, labels_json, created_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+
+      for (const item of cleanedTickets) {
+        const col = colByLowerTitle.get(item.columnTitle.toLowerCase())!;
+        const prevPos = lastTicketPosByCol.get(col.id) || null;
+        const position = generateKeyBetween(prevPos, null);
+        lastTicketPosByCol.set(col.id, position);
+
+        const id = `tkt_${crypto.randomUUID().slice(0, 12)}`;
+        const ticketKey = this.nextTicketKey();
+        const assigneeId = item.assigneeId && validMemberIds.has(item.assigneeId) ? item.assigneeId : null;
+
+        insertTicket.run(
+          id,
+          ticketKey,
+          item.title,
+          item.description,
+          col.id,
+          position,
+          assigneeId,
+          item.priority,
+          JSON.stringify(item.labels),
+          actor.id,
+          now,
+          now,
+        );
+      }
+
+      const columns = sortByPosition(
+        this.db.prepare('SELECT * FROM columns').all().map((r) => this.mapColumn(r)),
+      );
+      const tickets = sortByPosition(
+        this.db.prepare('SELECT * FROM tickets').all().map((r) => this.mapTicket(r)),
+      );
+
+      event = this.recordEvent(
+        mutationId,
+        actor,
+        'board.imported',
+        {
+          mode,
+          importedCount: cleanedTickets.length,
+          createdColumnsCount,
+          removedTicketsCount,
+          columns,
+          tickets,
+        },
+        now,
+      );
+
+      this.db.exec('COMMIT;');
+
+      if (event) {
+        this.broadcast({ type: 'event', event });
+      }
+
+      return {
+        result: {
+          ok: true,
+          mode,
+          importedCount: cleanedTickets.length,
+          createdColumnsCount,
+          removedTicketsCount,
+          snapshot: this.getSnapshot(actor.id),
+        },
+      };
+    } catch (err) {
+      try {
+        this.db.exec('ROLLBACK;');
+      } catch {
+        // ignore rollback error
+      }
+      const message = err instanceof Error ? err.message : 'Could not import CSV tickets.';
+      return { error: message, status: 500 };
+    }
+  }
 }
 
 class ProjectRoomManager {
@@ -969,6 +1215,31 @@ class ProjectRoomManager {
     const room = new ProjectRoom(project.id, project.keyPrefix, seedOwner);
     this.rooms.set(projectId, room);
     return room;
+  }
+
+  destroyProject(projectId: string, reason = 'Project deleted') {
+    const existing = this.rooms.get(projectId);
+    if (existing) {
+      existing.destroy(reason);
+      this.rooms.delete(projectId);
+      return;
+    }
+    const safeId = projectId.replace(/[^a-zA-Z0-9_-]/g, '');
+    const dbPath = path.join(PROJECTS_DIR, `${safeId}.sqlite`);
+    for (const suffix of ['', '-wal', '-shm']) {
+      try {
+        const target = `${dbPath}${suffix}`;
+        if (fs.existsSync(target)) fs.unlinkSync(target);
+      } catch {
+        // ignore unlink errors
+      }
+    }
+  }
+
+  destroyProjects(projectIds: string[], reason = 'Team deleted') {
+    for (const pid of projectIds) {
+      this.destroyProject(pid, reason);
+    }
   }
 
   disconnectUserFromTeam(teamId: string, userId: string, reason: string) {

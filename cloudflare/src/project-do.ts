@@ -3,6 +3,9 @@ import { generateKeyBetween, sortByPosition } from '../../shared/fractional';
 import type {
   ClientWsMessage,
   Column,
+  CsvImportMode,
+  CsvImportResult,
+  CsvImportTicketInput,
   Decision,
   MutationAction,
   Priority,
@@ -516,6 +519,225 @@ export class ProjectDO extends DurableObject<Env> {
       }
       this.broadcastPresence(members);
       return Response.json({ ok: true });
+    }
+
+    if (url.pathname === '/internal/destroy' && request.method === 'POST') {
+      const body = (await request.json().catch(() => ({}))) as { reason?: string };
+      const reason = body.reason || 'Project deleted';
+      for (const ws of this.ctx.getWebSockets()) {
+        this.sendJson(ws, { type: 'kicked', reason });
+        try {
+          ws.close(4003, reason);
+        } catch {
+          // ignore
+        }
+      }
+      await this.ctx.storage.deleteAll();
+      return Response.json({ ok: true });
+    }
+
+    if (url.pathname === '/internal/import' && request.method === 'POST') {
+      const body = (await request.json()) as {
+        projectId: string;
+        keyPrefix: string;
+        actor: { id: string; name: string };
+        role: Role;
+        mode: CsvImportMode;
+        tickets: CsvImportTicketInput[];
+        mutationId?: string;
+      };
+      if (body.projectId) this.setMeta('project_id', body.projectId);
+      if (body.keyPrefix) this.setMeta('key_prefix', body.keyPrefix);
+
+      if (!['append', 'overwrite_columns', 'overwrite_board'].includes(body.mode)) {
+        return Response.json({ error: 'Invalid import mode.' }, { status: 400 });
+      }
+      if (!Array.isArray(body.tickets) || body.tickets.length === 0) {
+        return Response.json({ error: 'Provide at least one ticket row to import.' }, { status: 400 });
+      }
+      if (body.tickets.length > 500) {
+        return Response.json({ error: 'Import is limited to 500 tickets at a time.' }, { status: 400 });
+      }
+
+      const cleanedTickets = body.tickets
+        .map((t) => ({
+          title: String(t.title || '').trim().slice(0, 160),
+          description: String(t.description || '').slice(0, 10000),
+          columnTitle: String(t.columnTitle || 'To do').trim().slice(0, 60) || 'To do',
+          priority: (['low', 'medium', 'high', 'urgent'].includes(String(t.priority))
+            ? t.priority
+            : 'medium') as Priority,
+          labels: Array.isArray(t.labels)
+            ? t.labels.map((l) => String(l).trim().slice(0, 40)).filter(Boolean).slice(0, 10)
+            : [],
+          assigneeId: t.assigneeId ? String(t.assigneeId) : null,
+        }))
+        .filter((t) => t.title.length > 0);
+
+      if (cleanedTickets.length === 0) {
+        return Response.json({ error: 'No valid ticket rows with titles were found.' }, { status: 400 });
+      }
+
+      const mutationId =
+        body.mutationId && typeof body.mutationId === 'string' && body.mutationId.length <= 128
+          ? body.mutationId
+          : `mut_csv_${crypto.randomUUID()}`;
+
+      const seen = this.sql
+        .exec('SELECT seq FROM processed_mutations WHERE mutation_id = ? LIMIT 1', mutationId)
+        .toArray();
+      if (seen.length > 0) {
+        const snapshot = await this.buildSnapshot(body.projectId, body.actor.id, body.role);
+        return Response.json({
+          ok: true,
+          mode: body.mode,
+          importedCount: 0,
+          createdColumnsCount: 0,
+          removedTicketsCount: 0,
+          snapshot,
+        } satisfies CsvImportResult);
+      }
+
+      const { members } = await this.fetchMembersAndRole(body.projectId, body.actor.id);
+      const validMemberIds = new Set(members.map((m) => m.userId));
+      const now = new Date().toISOString();
+      let createdColumnsCount = 0;
+      let removedTicketsCount = 0;
+      let event: SyncEvent | null = null;
+
+      this.ctx.storage.transactionSync(() => {
+        const colByLowerTitle = new Map<string, Column>();
+        const lastTicketPosByCol = new Map<string, string | null>();
+        let lastColPos: string | null = null;
+
+        if (body.mode === 'overwrite_board') {
+          const cntRow = this.sql.exec('SELECT COUNT(*) AS cnt FROM tickets').one();
+          removedTicketsCount = Number(cntRow['cnt']);
+          this.sql.exec('DELETE FROM tickets');
+          this.sql.exec('DELETE FROM columns');
+        } else {
+          const existingCols = sortByPosition(
+            this.sql.exec('SELECT * FROM columns').toArray().map((r) => this.mapColumn(r)),
+          );
+          for (const c of existingCols) {
+            colByLowerTitle.set(c.title.trim().toLowerCase(), c);
+            lastColPos = c.position;
+          }
+          const existingTickets = sortByPosition(
+            this.sql.exec('SELECT * FROM tickets').toArray().map((r) => this.mapTicket(r)),
+          );
+          for (const t of existingTickets) {
+            lastTicketPosByCol.set(t.columnId, t.position);
+          }
+        }
+
+        const uniqueColTitles: string[] = [];
+        const seenColLower = new Set<string>();
+        for (const item of cleanedTickets) {
+          const key = item.columnTitle.toLowerCase();
+          if (!seenColLower.has(key)) {
+            seenColLower.add(key);
+            uniqueColTitles.push(item.columnTitle);
+          }
+        }
+
+        for (const colTitle of uniqueColTitles) {
+          const key = colTitle.toLowerCase();
+          if (!colByLowerTitle.has(key)) {
+            const id = `col_${crypto.randomUUID().slice(0, 12)}`;
+            const position = generateKeyBetween(lastColPos, null);
+            lastColPos = position;
+            this.sql.exec(
+              'INSERT INTO columns (id, title, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+              id,
+              colTitle,
+              position,
+              now,
+              now,
+            );
+            colByLowerTitle.set(key, { id, title: colTitle, position, createdAt: now, updatedAt: now });
+            lastTicketPosByCol.set(id, null);
+            createdColumnsCount += 1;
+          }
+        }
+
+        if (body.mode === 'overwrite_columns') {
+          for (const key of seenColLower) {
+            const col = colByLowerTitle.get(key);
+            if (!col) continue;
+            const cntRow = this.sql
+              .exec('SELECT COUNT(*) AS cnt FROM tickets WHERE column_id = ?', col.id)
+              .one();
+            removedTicketsCount += Number(cntRow['cnt']);
+            this.sql.exec('DELETE FROM tickets WHERE column_id = ?', col.id);
+            lastTicketPosByCol.set(col.id, null);
+          }
+        }
+
+        for (const item of cleanedTickets) {
+          const col = colByLowerTitle.get(item.columnTitle.toLowerCase())!;
+          const prevPos = lastTicketPosByCol.get(col.id) || null;
+          const position = generateKeyBetween(prevPos, null);
+          lastTicketPosByCol.set(col.id, position);
+
+          const id = `tkt_${crypto.randomUUID().slice(0, 12)}`;
+          const ticketKey = this.nextTicketKey();
+          const assigneeId = item.assigneeId && validMemberIds.has(item.assigneeId) ? item.assigneeId : null;
+
+          this.sql.exec(
+            `INSERT INTO tickets (id, ticket_key, title, description, description_version, column_id, position, assignee_id, priority, labels_json, created_by, created_at, updated_at)
+             VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            id,
+            ticketKey,
+            item.title,
+            item.description,
+            col.id,
+            position,
+            assigneeId,
+            item.priority,
+            JSON.stringify(item.labels),
+            body.actor.id,
+            now,
+            now,
+          );
+        }
+
+        const columns = sortByPosition(
+          this.sql.exec('SELECT * FROM columns').toArray().map((r) => this.mapColumn(r)),
+        );
+        const tickets = sortByPosition(
+          this.sql.exec('SELECT * FROM tickets').toArray().map((r) => this.mapTicket(r)),
+        );
+
+        event = this.recordEvent(
+          mutationId,
+          body.actor,
+          'board.imported',
+          {
+            mode: body.mode,
+            importedCount: cleanedTickets.length,
+            createdColumnsCount,
+            removedTicketsCount,
+            columns,
+            tickets,
+          },
+          now,
+        );
+      });
+
+      if (event) {
+        this.broadcast({ type: 'event', event });
+      }
+
+      const snapshot = await this.buildSnapshot(body.projectId, body.actor.id, body.role);
+      return Response.json({
+        ok: true,
+        mode: body.mode,
+        importedCount: cleanedTickets.length,
+        createdColumnsCount,
+        removedTicketsCount,
+        snapshot,
+      } satisfies CsvImportResult);
     }
 
     if (request.headers.get('Upgrade') !== 'websocket') {

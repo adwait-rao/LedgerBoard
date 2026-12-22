@@ -15,6 +15,7 @@ interface SqlStorage {
 interface DurableObjectStorage {
   sql: SqlStorage;
   transactionSync<T>(closure: () => T): T;
+  deleteAll(): Promise<void>;
 }
 
 interface DurableObjectState {

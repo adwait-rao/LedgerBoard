@@ -200,6 +200,32 @@ export type ClientWsMessage =
       type: 'ping';
     };
 
+export type CsvImportMode = 'append' | 'overwrite_columns' | 'overwrite_board';
+
+export interface CsvImportTicketInput {
+  title: string;
+  description?: string;
+  columnTitle: string;
+  priority?: Priority;
+  labels?: string[];
+  assigneeId?: string | null;
+}
+
+export interface CsvImportRequest {
+  mutationId?: string;
+  mode: CsvImportMode;
+  tickets: CsvImportTicketInput[];
+}
+
+export interface CsvImportResult {
+  ok: boolean;
+  mode: CsvImportMode;
+  importedCount: number;
+  createdColumnsCount: number;
+  removedTicketsCount: number;
+  snapshot: ProjectSnapshot;
+}
+
 export type ServerWsMessage =
   | {
       type: 'snapshot';

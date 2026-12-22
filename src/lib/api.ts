@@ -1,4 +1,6 @@
 import type {
+  CsvImportRequest,
+  CsvImportResult,
   ProjectSnapshot,
   ProjectSummary,
   Role,
@@ -97,6 +99,11 @@ export const api = {
       body: JSON.stringify({ name }),
     }),
 
+  deleteTeam: (teamId: string) =>
+    requestJson<{ ok: boolean }>(`/api/teams/${encodeURIComponent(teamId)}`, {
+      method: 'DELETE',
+    }),
+
   createInvite: (teamId: string, email: string, role: Role) =>
     requestJson<{ invite: TeamInvite }>(`/api/teams/${encodeURIComponent(teamId)}/invites`, {
       method: 'POST',
@@ -131,6 +138,17 @@ export const api = {
     requestJson<{ project: ProjectSummary }>('/api/projects', {
       method: 'POST',
       body: JSON.stringify({ teamId, name, keyPrefix }),
+    }),
+
+  deleteProject: (projectId: string) =>
+    requestJson<{ ok: boolean }>(`/api/projects/${encodeURIComponent(projectId)}`, {
+      method: 'DELETE',
+    }),
+
+  importProjectCsv: (projectId: string, payload: CsvImportRequest) =>
+    requestJson<CsvImportResult>(`/api/projects/${encodeURIComponent(projectId)}/import-csv`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
 
   getProjectSnapshot: (projectId: string) =>

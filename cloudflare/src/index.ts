@@ -599,6 +599,36 @@ export default {
       return json({ team }, 201);
     }
 
+    const teamDeleteMatch = /^\/api\/teams\/([^/]+)$/.exec(pathname);
+    if (teamDeleteMatch && method === 'DELETE') {
+      if (!isAllowedOrigin(req, env)) return json({ error: 'Forbidden request origin.' }, 403);
+      const user = await getSessionUser(req, env);
+      if (!user) return json({ error: 'Not authenticated' }, 401);
+      const teamId = decodeURIComponent(teamDeleteMatch[1]);
+      const teamRow = await env.DB.prepare('SELECT id FROM teams WHERE id = ? LIMIT 1')
+        .bind(teamId)
+        .first<{ id: string }>();
+      if (!teamRow) return json({ error: 'Team not found.' }, 404);
+      if ((await getTeamRole(env, user.id, teamId)) !== 'owner') {
+        return json({ error: 'Only team owners can delete teams.' }, 403);
+      }
+      const projRows = await env.DB.prepare('SELECT id FROM projects WHERE team_id = ?')
+        .bind(teamId)
+        .all<{ id: string }>();
+      await env.DB.prepare('DELETE FROM teams WHERE id = ?').bind(teamId).run();
+      await Promise.all(
+        projRows.results.map(async (p) => {
+          const stub = env.PROJECT_DO.get(env.PROJECT_DO.idFromName(p.id));
+          await stub.fetch('https://internal/internal/destroy', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ reason: 'Team deleted' }),
+          });
+        }),
+      );
+      return json({ ok: true });
+    }
+
     const inviteMatch = /^\/api\/teams\/([^/]+)\/invites$/.exec(pathname);
     if (inviteMatch && method === 'POST') {
       if (!isAllowedOrigin(req, env)) return json({ error: 'Forbidden request origin.' }, 403);
@@ -771,6 +801,66 @@ export default {
 
       const project: ProjectSummary = { id, teamId, teamName: team.name, name, keyPrefix, role, createdAt: now };
       return json({ project }, 201);
+    }
+
+    const projectDeleteMatch = /^\/api\/projects\/([^/]+)$/.exec(pathname);
+    if (projectDeleteMatch && method === 'DELETE') {
+      if (!isAllowedOrigin(req, env)) return json({ error: 'Forbidden request origin.' }, 403);
+      const user = await getSessionUser(req, env);
+      if (!user) return json({ error: 'Not authenticated' }, 401);
+      const projectId = decodeURIComponent(projectDeleteMatch[1]);
+      const project = await env.DB.prepare('SELECT team_id FROM projects WHERE id = ? LIMIT 1')
+        .bind(projectId)
+        .first<{ team_id: string }>();
+      if (!project) return json({ error: 'Project not found.' }, 404);
+      if ((await getTeamRole(env, user.id, project.team_id)) !== 'owner') {
+        return json({ error: 'Only team owners can delete projects.' }, 403);
+      }
+      await env.DB.prepare('DELETE FROM projects WHERE id = ?').bind(projectId).run();
+      const stub = env.PROJECT_DO.get(env.PROJECT_DO.idFromName(projectId));
+      await stub.fetch('https://internal/internal/destroy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: 'Project deleted' }),
+      });
+      return json({ ok: true });
+    }
+
+    const importMatch = /^\/api\/projects\/([^/]+)\/import-csv$/.exec(pathname);
+    if (importMatch && method === 'POST') {
+      if (!isAllowedOrigin(req, env)) return json({ error: 'Forbidden request origin.' }, 403);
+      const user = await getSessionUser(req, env);
+      if (!user) return json({ error: 'Not authenticated' }, 401);
+      const projectId = decodeURIComponent(importMatch[1]);
+      const membership = await getProjectRole(env, user.id, projectId);
+      if (!membership) return json({ error: 'Not authorized to access this project.' }, 403);
+      if (membership.role === 'viewer') {
+        return json({ error: 'Viewers have read-only access and cannot import tickets.' }, 403);
+      }
+      const proj = await env.DB.prepare('SELECT key_prefix FROM projects WHERE id = ? LIMIT 1')
+        .bind(projectId)
+        .first<{ key_prefix: string }>();
+      if (!proj) return json({ error: 'Project not found.' }, 404);
+
+      const body = await readJson<{
+        mode?: string;
+        tickets?: unknown[];
+        mutationId?: string;
+      }>(req);
+      const stub = env.PROJECT_DO.get(env.PROJECT_DO.idFromName(projectId));
+      return stub.fetch('https://internal/internal/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          projectId,
+          keyPrefix: proj.key_prefix,
+          actor: { id: user.id, name: user.name },
+          role: membership.role,
+          mode: body.mode,
+          tickets: Array.isArray(body.tickets) ? body.tickets : [],
+          mutationId: body.mutationId,
+        }),
+      });
     }
 
     const snapMatch = /^\/api\/projects\/([^/]+)\/snapshot$/.exec(pathname);

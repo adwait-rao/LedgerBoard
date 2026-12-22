@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { BookOpenCheck, KanbanSquare, LogOut, Search, Users, X } from 'lucide-react';
+import { BookOpenCheck, KanbanSquare, LogOut, Search, Upload, Users, X } from 'lucide-react';
 import type {
   Decision,
   Priority,
@@ -12,6 +12,7 @@ import { AuthScreen } from './components/AuthScreen';
 import { BoardView } from './components/BoardView';
 import { DecisionLogView } from './components/DecisionLogView';
 import { DecisionModal } from './components/DecisionModal';
+import { ImportCsvModal } from './components/ImportCsvModal';
 import { SyncPopover } from './components/SyncPopover';
 import { TeamModal } from './components/TeamModal';
 import { TextureButton } from './components/TextureButton';
@@ -43,6 +44,7 @@ export default function App() {
   }>({ open: false });
   const [highlightedDecisionId, setHighlightedDecisionId] = useState<string | null>(null);
   const [teamModalOpen, setTeamModalOpen] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
 
   const loadWorkspace = useCallback(async (selectProjectId?: string) => {
     try {
@@ -122,6 +124,7 @@ export default function App() {
     descriptionConflict,
     clearDescriptionConflict,
     mutate,
+    applyServerSnapshot,
     disconnect,
     reconnect,
     showToast,
@@ -326,6 +329,19 @@ export default function App() {
                 <option value="medium">Medium</option>
                 <option value="low">Low</option>
               </select>
+
+              {canEdit && snapshot && (
+                <TextureButton
+                  variant="secondary"
+                  size="default"
+                  onClick={() => setImportModalOpen(true)}
+                  className="col-span-2 sm:col-span-1"
+                  aria-label="Import tickets from CSV"
+                >
+                  <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Import CSV</span>
+                </TextureButton>
+              )}
             </div>
           )}
 
@@ -455,6 +471,30 @@ export default function App() {
           pendingInvites={pendingInvites}
           onWorkspaceChanged={loadWorkspace}
           onClose={() => setTeamModalOpen(false)}
+        />
+      )}
+
+      {importModalOpen && activeProject && snapshot && (
+        <ImportCsvModal
+          projectId={activeProject.id}
+          projectName={activeProject.name}
+          columns={snapshot.columns}
+          tickets={snapshot.tickets}
+          members={snapshot.members}
+          onImported={(result) => {
+            applyServerSnapshot(result.snapshot);
+            const parts = [
+              `Imported ${result.importedCount} ${result.importedCount === 1 ? 'ticket' : 'tickets'}`,
+            ];
+            if (result.createdColumnsCount > 0) {
+              parts.push(`created ${result.createdColumnsCount} ${result.createdColumnsCount === 1 ? 'column' : 'columns'}`);
+            }
+            if (result.removedTicketsCount > 0) {
+              parts.push(`replaced ${result.removedTicketsCount} existing`);
+            }
+            showToast('success', `${parts.join(', ')}.`);
+          }}
+          onClose={() => setImportModalOpen(false)}
         />
       )}
 

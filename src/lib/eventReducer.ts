@@ -337,6 +337,27 @@ export function applySyncEvent(state: ProjectSnapshot, event: SyncEvent): Projec
       };
     }
 
+    case 'board.imported': {
+      const columns = Array.isArray(payload['columns'])
+        ? sortByPosition(payload['columns'] as Column[])
+        : state.columns;
+      const tickets = Array.isArray(payload['tickets'])
+        ? sortByPosition(payload['tickets'] as Ticket[])
+        : state.tickets;
+      const validTicketIds = new Set(tickets.map((t) => t.id));
+      return {
+        ...state,
+        seq: nextSeq,
+        columns,
+        tickets,
+        comments: state.comments.filter((c) => validTicketIds.has(c.ticketId)),
+        decisions: state.decisions.map((d) => ({
+          ...d,
+          linkedTicketIds: d.linkedTicketIds.filter((tid) => validTicketIds.has(tid)),
+        })),
+      };
+    }
+
     default:
       return { ...state, seq: nextSeq };
   }

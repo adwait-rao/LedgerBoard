@@ -419,6 +419,35 @@ export class D1Store {
     };
   }
 
+  deleteProject(
+    actorId: string,
+    projectId: string,
+  ): { ok?: boolean; teamId?: string; error?: string; status?: number } {
+    const project = this.getProject(projectId);
+    if (!project) return { error: 'Project not found.', status: 404 };
+    const role = this.getUserRoleInTeam(actorId, project.teamId);
+    if (role !== 'owner') {
+      return { error: 'Only team owners can delete projects.', status: 403 };
+    }
+    this.db.prepare('DELETE FROM projects WHERE id = ?').run(projectId);
+    return { ok: true, teamId: project.teamId };
+  }
+
+  deleteTeam(
+    actorId: string,
+    teamId: string,
+  ): { ok?: boolean; projectIds?: string[]; error?: string; status?: number } {
+    const teamRow = this.db.prepare('SELECT id FROM teams WHERE id = ? LIMIT 1').get(teamId);
+    if (!teamRow) return { error: 'Team not found.', status: 404 };
+    const role = this.getUserRoleInTeam(actorId, teamId);
+    if (role !== 'owner') {
+      return { error: 'Only team owners can delete teams.', status: 403 };
+    }
+    const projectIds = this.listProjectsInTeam(teamId).map((p) => p.id);
+    this.db.prepare('DELETE FROM teams WHERE id = ?').run(teamId);
+    return { ok: true, projectIds };
+  }
+
   listTeamMembers(teamId: string): TeamMember[] {
     const rows = this.db
       .prepare(
