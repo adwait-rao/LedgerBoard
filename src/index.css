@@ -108,3 +108,14 @@
 .board-scroll::-webkit-scrollbar-thumb:hover {
   background: #AEB6C2;
 }
+
+@media (max-width: 767px) {
+  .board-scroll {
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+

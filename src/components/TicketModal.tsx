@@ -11,6 +11,7 @@ import type {
   TicketComment,
 } from '../../shared/types';
 import type { DescriptionConflict } from '../hooks/useProjectSync';
+import { TextureButton } from './TextureButton';
 
 interface TicketModalProps {
   ticket: Ticket;
@@ -173,53 +174,54 @@ export function TicketModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C2430]/35 p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1C2430]/35 p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label={`Ticket ${ticket.key}`}
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[820px] max-h-[90vh] bg-white border border-[#E3E6EB] rounded-lg shadow-[0_20px_50px_rgba(28,36,48,0.18)] flex flex-col overflow-hidden"
+        className="w-full max-w-[820px] max-h-[92dvh] sm:max-h-[90vh] bg-white border border-[#E3E6EB] rounded-t-2xl sm:rounded-lg shadow-[0_20px_50px_rgba(28,36,48,0.18)] flex flex-col overflow-hidden pb-safe"
         onClick={(e) => e.stopPropagation()}
       >
+        <div className="sm:hidden w-9 h-1 rounded-full bg-[#D1D6DE] mx-auto mt-2.5" aria-hidden="true" />
         {/* Header */}
-        <div className="flex items-center justify-between gap-4 px-6 py-4 border-b border-[#E3E6EB]">
+        <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-[#E3E6EB]">
           <div className="flex items-center gap-3 min-w-0">
             <span className="font-mono text-[13px] font-medium tabular-nums text-[#5B6472]">
               {ticket.key}
             </span>
             {myRole === 'viewer' && (
-              <span className="text-[12px] text-[#5B6472]">Read-only viewer</span>
+              <span className="text-[12px] text-[#5B6472] truncate">Read-only viewer</span>
             )}
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
             {canEdit && (
-              <button
-                type="button"
+              <TextureButton
+                variant="minimal"
+                size="sm"
                 onClick={() => onLogDecisionForTicket(ticket.id)}
-                className="h-8 px-3 rounded-lg border border-[#E3E6EB] bg-white text-[13px] font-medium text-[#1C2430] hover:border-[#2F6FED] hover:text-[#2F6FED] flex items-center gap-1.5 cursor-pointer"
               >
                 <BookOpenCheck className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Log decision</span>
-              </button>
+              </TextureButton>
             )}
-            <button
-              type="button"
+            <TextureButton
+              variant="icon"
+              size="icon"
               onClick={onClose}
               aria-label="Close ticket dialog"
-              className="p-1.5 rounded-lg border border-[#E3E6EB] bg-white text-[#5B6472] hover:text-[#1C2430] hover:border-[#CBD1DB] cursor-pointer"
             >
               <X className="w-4 h-4" aria-hidden="true" />
-            </button>
+            </TextureButton>
           </div>
         </div>
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto grid grid-cols-1 md:grid-cols-[1fr_240px]">
           {/* Left main column */}
-          <div className="p-6 space-y-6 md:border-r border-[#E3E6EB]">
+          <div className="p-4 sm:p-6 space-y-6 md:border-r border-[#E3E6EB]">
             <div>
               {canEdit ? (
                 <input
@@ -274,24 +276,24 @@ export function TicketModal({
                     {(conflict ? conflict.serverTicket : ticket).description || '(Empty)'}
                   </div>
                   <div className="flex items-center gap-2 flex-wrap">
-                    <button
-                      type="button"
+                    <TextureButton
+                      variant="accent"
+                      size="sm"
                       onClick={() =>
                         saveDescription(
                           (conflict ? conflict.serverTicket : ticket).descriptionVersion,
                         )
                       }
-                      className="h-8 px-3 rounded-lg bg-[#2F6FED] text-white text-[12px] font-medium hover:bg-[#255CD0] cursor-pointer"
                     >
                       Overwrite with my draft
-                    </button>
-                    <button
-                      type="button"
+                    </TextureButton>
+                    <TextureButton
+                      variant="minimal"
+                      size="sm"
                       onClick={loadLatestDescription}
-                      className="h-8 px-3 rounded-lg border border-[#E3E6EB] bg-white text-[12px] font-medium text-[#1C2430] hover:border-[#CBD1DB] cursor-pointer"
                     >
                       Load latest
-                    </button>
+                    </TextureButton>
                   </div>
                 </div>
               )}
@@ -312,20 +314,12 @@ export function TicketModal({
 
               {canEdit && descDirty && !conflict && (
                 <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => saveDescription()}
-                    className="h-8 px-3 rounded-lg bg-[#2F6FED] text-white text-[13px] font-medium hover:bg-[#255CD0] cursor-pointer"
-                  >
+                  <TextureButton variant="accent" size="sm" onClick={() => saveDescription()}>
                     Save description
-                  </button>
-                  <button
-                    type="button"
-                    onClick={loadLatestDescription}
-                    className="h-8 px-3 rounded-lg border border-[#E3E6EB] bg-white text-[13px] font-medium text-[#5B6472] hover:text-[#1C2430] cursor-pointer"
-                  >
+                  </TextureButton>
+                  <TextureButton variant="minimal" size="sm" onClick={loadLatestDescription}>
                     Discard
-                  </button>
+                  </TextureButton>
                 </div>
               )}
             </div>
@@ -403,20 +397,21 @@ export function TicketModal({
                     placeholder="Write a comment..."
                     className="w-full p-3 rounded-lg border border-[#E3E6EB] bg-white text-[14px] text-[#1C2430] placeholder:text-[#86909F] hover:border-[#CBD1DB] focus:border-[#2F6FED] focus:outline-none"
                   />
-                  <button
+                  <TextureButton
                     type="submit"
+                    variant="accent"
+                    size="sm"
                     disabled={!commentBody.trim()}
-                    className="h-8 px-3 rounded-lg bg-[#2F6FED] text-white text-[13px] font-medium hover:bg-[#255CD0] disabled:opacity-50 cursor-pointer"
                   >
                     Post comment
-                  </button>
+                  </TextureButton>
                 </form>
               )}
             </div>
           </div>
 
           {/* Right properties column */}
-          <aside className="p-6 space-y-5 bg-[#F7F8FA]/50">
+          <aside className="p-4 sm:p-6 space-y-5 bg-[#F7F8FA]/50 border-t md:border-t-0 border-[#E3E6EB]">
             <div>
               <label htmlFor="tkt-col" className="block text-[12px] font-medium text-[#5B6472] mb-1">
                 Status column
@@ -525,31 +520,27 @@ export function TicketModal({
                   <div className="space-y-2">
                     <p className="text-[12px] text-[#991B1B]">Delete {ticket.key} permanently?</p>
                     <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={handleDelete}
-                        className="h-8 px-3 rounded-lg bg-[#B91C1C] text-white text-[12px] font-medium hover:bg-[#991B1B] cursor-pointer"
-                      >
+                      <TextureButton variant="destructive" size="sm" onClick={handleDelete}>
                         Delete
-                      </button>
-                      <button
-                        type="button"
+                      </TextureButton>
+                      <TextureButton
+                        variant="minimal"
+                        size="sm"
                         onClick={() => setConfirmDelete(false)}
-                        className="h-8 px-3 rounded-lg border border-[#E3E6EB] bg-white text-[12px] font-medium text-[#5B6472] cursor-pointer"
                       >
                         Cancel
-                      </button>
+                      </TextureButton>
                     </div>
                   </div>
                 ) : (
-                  <button
-                    type="button"
+                  <TextureButton
+                    variant="minimal"
+                    size="sm"
                     onClick={() => setConfirmDelete(true)}
-                    className="h-8 px-3 rounded-lg border border-[#E3E6EB] bg-white text-[12px] font-medium text-[#B91C1C] hover:border-[#F3C6C6] hover:bg-[#FDF2F2] flex items-center gap-1.5 cursor-pointer"
                   >
-                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Delete ticket</span>
-                  </button>
+                    <Trash2 className="w-3.5 h-3.5 text-[#B91C1C]" aria-hidden="true" />
+                    <span className="text-[#B91C1C]">Delete ticket</span>
+                  </TextureButton>
                 )}
               </div>
             )}

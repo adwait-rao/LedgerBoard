@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ArrowRight, CheckCircle2, History, Plus, RefreshCw } from 'lucide-react';
 import type { Decision, DecisionStatus, Role, Ticket } from '../../shared/types';
+import { TextureButton } from './TextureButton';
 
 interface DecisionLogViewProps {
   decisions: Decision[];
@@ -64,10 +65,10 @@ export function DecisionLogView({
   }, [decisions]);
 
   return (
-    <div className="flex-1 overflow-y-auto px-6 py-6">
-      <div className="max-w-[960px] mx-auto space-y-6">
+    <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 sm:py-6 pb-24 md:pb-6">
+      <div className="max-w-[960px] mx-auto space-y-5 sm:space-y-6">
         {/* Header & controls */}
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 sm:gap-4">
           <div>
             <h1 className="text-[20px] font-semibold text-[#1C2430]">Decision log</h1>
             <p className="mt-1 text-[14px] text-[#5B6472]">
@@ -75,20 +76,21 @@ export function DecisionLogView({
             </p>
           </div>
           {canEdit && (
-            <button
-              type="button"
+            <TextureButton
+              variant="accent"
+              size="default"
               onClick={onLogDecision}
-              className="h-9 px-4 rounded-lg bg-[#2F6FED] text-white text-[13px] font-medium hover:bg-[#255CD0] active:shadow-none shadow-[0_1px_2px_rgba(47,111,237,0.2)] flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              className="w-full sm:w-auto"
             >
               <Plus className="w-4 h-4" aria-hidden="true" />
               <span>Log decision</span>
-            </button>
+            </TextureButton>
           )}
         </div>
 
         {/* Filter bar */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-[#F0F2F5]">
+          <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-[#F0F2F5] overflow-x-auto max-w-full">
             {(
               [
                 ['all', `All (${counts.all})`],
@@ -100,7 +102,7 @@ export function DecisionLogView({
                 key={val}
                 type="button"
                 onClick={() => setFilter(val)}
-                className={`h-8 px-3 rounded-[6px] text-[13px] font-medium tabular-nums cursor-pointer ${
+                className={`h-8 px-3 rounded-[6px] text-[13px] font-medium tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
                   filter === val
                     ? 'bg-white text-[#1C2430] shadow-[0_1px_2px_rgba(28,36,48,0.06)]'
                     : 'text-[#5B6472] hover:text-[#1C2430]'
@@ -130,13 +132,9 @@ export function DecisionLogView({
                 : 'No decisions match your current filter.'}
             </p>
             {canEdit && decisions.length === 0 && (
-              <button
-                type="button"
-                onClick={onLogDecision}
-                className="h-9 px-4 rounded-lg bg-[#2F6FED] text-white text-[13px] font-medium hover:bg-[#255CD0] cursor-pointer"
-              >
+              <TextureButton variant="accent" size="default" onClick={onLogDecision}>
                 Log first decision
-              </button>
+              </TextureButton>
             )}
           </div>
         ) : (
@@ -150,7 +148,7 @@ export function DecisionLogView({
                 <article
                   key={dec.id}
                   id={`decision-${dec.id}`}
-                  className={`flat-card p-6 space-y-4 ${
+                  className={`flat-card p-4 sm:p-6 space-y-4 ${
                     isHighlighted ? 'border-[#2F6FED] ring-1 ring-[#2F6FED]' : ''
                   } ${dec.status === 'replaced' ? 'bg-[#FCFDFE]' : 'bg-white'}`}
                 >
@@ -189,14 +187,15 @@ export function DecisionLogView({
                     </div>
 
                     {canEdit && dec.status === 'active' && (
-                      <button
-                        type="button"
+                      <TextureButton
+                        variant="minimal"
+                        size="sm"
                         onClick={() => onReplaceDecision(dec)}
-                        className="h-8 px-3 rounded-lg border border-[#E3E6EB] bg-white text-[13px] font-medium text-[#1C2430] hover:border-[#2F6FED] hover:text-[#2F6FED] flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                        className="self-start"
                       >
                         <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Replace</span>
-                      </button>
+                      </TextureButton>
                     )}
                   </div>
 

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Github, Lock } from 'lucide-react';
 import { api, isTrustedOAuthOrigin } from '../lib/api';
+import { TextureButton } from './TextureButton';
 
 interface AuthScreenProps {
   onAuthenticated: () => void;
@@ -125,19 +126,16 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
         </div>
 
         <div className="flat-card p-6">
-          <button
-            type="button"
+          <TextureButton
+            variant={githubConfigured ? 'primary' : 'secondary'}
+            size="lg"
+            fullWidth
             onClick={handleGitHubSignIn}
             disabled={!githubConfigured || connectingOAuth}
-            className={`w-full h-10 px-4 rounded-lg border text-[14px] font-medium flex items-center justify-center gap-2 cursor-pointer ${
-              githubConfigured
-                ? 'bg-[#1C2430] border-[#1C2430] text-white hover:bg-[#2A3444] active:shadow-none shadow-[0_1px_2px_rgba(28,36,48,0.08)]'
-                : 'bg-[#F0F2F5] border-[#E3E6EB] text-[#5B6472] cursor-not-allowed'
-            }`}
           >
             <Github className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>{connectingOAuth ? 'Signing in with GitHub...' : 'Continue with GitHub'}</span>
-          </button>
+          </TextureButton>
 
           {!githubConfigured && (
             <p className="mt-2 text-[12px] text-[#5B6472] leading-relaxed">
@@ -253,10 +251,12 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
               </div>
             )}
 
-            <button
+            <TextureButton
               type="submit"
+              variant="accent"
+              size="lg"
+              fullWidth
               disabled={submitting}
-              className="w-full h-10 px-4 rounded-lg bg-[#2F6FED] border border-[#2F6FED] text-white text-[14px] font-medium hover:bg-[#255CD0] active:shadow-none shadow-[0_1px_2px_rgba(47,111,237,0.2)] disabled:opacity-60 cursor-pointer"
             >
               {submitting
                 ? mode === 'register'
@@ -265,7 +265,7 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                 : mode === 'register'
                   ? 'Create workspace'
                   : 'Sign in'}
-            </button>
+            </TextureButton>
           </form>
 
           <p className="mt-4 flex items-center justify-center gap-1.5 text-[12px] text-[#5B6472]">

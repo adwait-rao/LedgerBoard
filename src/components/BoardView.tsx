@@ -4,6 +4,7 @@ import {
   DragOverlay,
   KeyboardSensor,
   PointerSensor,
+  TouchSensor,
   closestCorners,
   useSensor,
   useSensors,
@@ -21,6 +22,7 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { GripVertical, Plus, Trash2, Check, X, Pencil } from 'lucide-react';
 import { generateKeyBetween, sortByPosition } from '../../shared/fractional';
+import { TextureButton } from './TextureButton';
 import type {
   Column,
   Decision,
@@ -228,7 +230,7 @@ function SortableColumn({
       ref={setNodeRef}
       style={style}
       aria-label={`${column.title} column`}
-      className={`w-[312px] shrink-0 flex flex-col max-h-full rounded-lg border p-3 transition-colors ${
+      className={`w-[84vw] max-w-[312px] sm:w-[312px] shrink-0 snap-center md:snap-align-none flex flex-col max-h-full rounded-lg border p-3 transition-colors ${
         isOver ? 'border-[#2F6FED] bg-[#EEF3FE]/50' : 'border-[#E3E6EB] bg-[#F0F2F5]/75'
       } ${isDragging ? 'opacity-50' : ''}`}
     >
@@ -386,33 +388,31 @@ function SortableColumn({
                 className="w-full p-3 rounded-lg bg-white border border-[#2F6FED] text-[14px] text-[#1C2430] placeholder:text-[#86909F] resize-none focus:outline-none"
               />
               <div className="flex items-center gap-2">
-                <button
-                  type="submit"
-                  className="h-8 px-3 rounded-lg bg-[#2F6FED] text-white text-[13px] font-medium hover:bg-[#255CD0] active:shadow-none cursor-pointer"
-                >
+                <TextureButton type="submit" variant="accent" size="sm">
                   Add ticket
-                </button>
-                <button
-                  type="button"
+                </TextureButton>
+                <TextureButton
+                  variant="minimal"
+                  size="sm"
                   onClick={() => {
                     setAddingTicket(false);
                     setTicketDraft('');
                   }}
-                  className="h-8 px-3 rounded-lg border border-[#E3E6EB] bg-white text-[13px] font-medium text-[#5B6472] hover:text-[#1C2430] hover:border-[#CBD1DB] cursor-pointer"
                 >
                   Cancel
-                </button>
+                </TextureButton>
               </div>
             </form>
           ) : (
-            <button
-              type="button"
+            <TextureButton
+              variant="minimal"
+              size="default"
+              fullWidth
               onClick={() => setAddingTicket(true)}
-              className="w-full h-9 px-3 rounded-lg border border-[#E3E6EB] bg-white text-[13px] font-medium text-[#1C2430] hover:border-[#CBD1DB] hover:bg-[#FCFDFE] active:shadow-none shadow-[0_1px_2px_rgba(28,36,48,0.03)] flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Plus className="w-4 h-4 text-[#5B6472]" aria-hidden="true" />
               <span>Add ticket</span>
-            </button>
+            </TextureButton>
           )}
         </div>
       )}
@@ -441,6 +441,7 @@ export function BoardView({
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 6 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
 
@@ -612,8 +613,8 @@ export function BoardView({
       onDragOver={handleDragOver}
       onDragEnd={handleDragEnd}
     >
-      <div className="flex-1 overflow-x-auto overflow-y-hidden board-scroll px-6 pb-6 pt-2">
-        <div className="flex items-start gap-4 h-full min-w-max">
+      <div className="flex-1 overflow-x-auto overflow-y-hidden board-scroll snap-x snap-mandatory md:snap-none px-4 sm:px-6 pb-20 md:pb-6 pt-2">
+        <div className="flex items-start gap-3 sm:gap-4 h-full min-w-max">
           <SortableContext
             items={orderedColumns.map((c) => c.id)}
             strategy={horizontalListSortingStrategy}
@@ -638,7 +639,7 @@ export function BoardView({
 
           {/* Add column */}
           {canEdit && (
-            <div className="w-[264px] shrink-0">
+            <div className="w-[76vw] max-w-[264px] sm:w-[264px] shrink-0 snap-center md:snap-align-none">
               {addingColumn ? (
                 <form onSubmit={handleCreateColumn} className="flat-card p-3 space-y-2">
                   <input
@@ -656,33 +657,31 @@ export function BoardView({
                     className="w-full h-9 px-3 rounded-lg border border-[#2F6FED] bg-white text-[14px] text-[#1C2430] placeholder:text-[#86909F] focus:outline-none"
                   />
                   <div className="flex items-center gap-2">
-                    <button
-                      type="submit"
-                      className="h-8 px-3 rounded-lg bg-[#2F6FED] text-white text-[13px] font-medium hover:bg-[#255CD0] cursor-pointer"
-                    >
+                    <TextureButton type="submit" variant="accent" size="sm">
                       Add column
-                    </button>
-                    <button
-                      type="button"
+                    </TextureButton>
+                    <TextureButton
+                      variant="minimal"
+                      size="sm"
                       onClick={() => {
                         setAddingColumn(false);
                         setNewColumnTitle('');
                       }}
-                      className="h-8 px-3 rounded-lg border border-[#E3E6EB] bg-white text-[13px] font-medium text-[#5B6472] hover:text-[#1C2430] cursor-pointer"
                     >
                       Cancel
-                    </button>
+                    </TextureButton>
                   </div>
                 </form>
               ) : (
-                <button
-                  type="button"
+                <TextureButton
+                  variant="secondary"
+                  size="lg"
+                  fullWidth
                   onClick={() => setAddingColumn(true)}
-                  className="w-full h-11 px-4 rounded-lg border border-[#CBD1DB] bg-white text-[14px] font-medium text-[#1C2430] hover:border-[#2F6FED] hover:text-[#2F6FED] active:shadow-none shadow-[0_1px_2px_rgba(28,36,48,0.03)] flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <Plus className="w-4 h-4" aria-hidden="true" />
                   <span>Add column</span>
-                </button>
+                </TextureButton>
               )}
             </div>
           )}

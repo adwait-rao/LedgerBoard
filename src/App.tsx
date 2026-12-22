@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { BookOpenCheck, LogOut, Search, Users, X } from 'lucide-react';
+import { BookOpenCheck, KanbanSquare, LogOut, Search, Users, X } from 'lucide-react';
 import type {
   Decision,
   Priority,
@@ -14,6 +14,7 @@ import { DecisionLogView } from './components/DecisionLogView';
 import { DecisionModal } from './components/DecisionModal';
 import { SyncPopover } from './components/SyncPopover';
 import { TeamModal } from './components/TeamModal';
+import { TextureButton } from './components/TextureButton';
 import { TicketModal } from './components/TicketModal';
 import { useProjectSync } from './hooks/useProjectSync';
 import { api } from './lib/api';
@@ -174,16 +175,16 @@ export default function App() {
   const canEdit = effectiveRole !== 'viewer';
 
   return (
-    <div className="h-screen flex flex-col bg-[#F7F8FA] text-[#1C2430] overflow-hidden">
+    <div className="h-[100dvh] flex flex-col bg-[#F7F8FA] text-[#1C2430] overflow-hidden">
       {/* Clean 3-zone top bar */}
-      <header className="h-14 px-6 bg-white border-b border-[#E3E6EB] flex items-center justify-between gap-8 shrink-0">
+      <header className="h-14 px-4 sm:px-6 bg-white border-b border-[#E3E6EB] flex items-center justify-between gap-4 sm:gap-8 shrink-0">
         {/* Zone 1: Single wordmark */}
         <span className="text-[16px] font-semibold tracking-[-0.02em] text-[#1C2430] whitespace-nowrap shrink-0">
           LedgerBoard
         </span>
 
-        {/* Zone 2: Primary navigation */}
-        <nav className="flex items-center gap-6 text-[14px] font-medium" aria-label="Primary">
+        {/* Zone 2: Primary navigation (desktop/tablet) */}
+        <nav className="hidden md:flex items-center gap-6 text-[14px] font-medium" aria-label="Primary">
           <button
             type="button"
             onClick={() => setView('board')}
@@ -211,37 +212,33 @@ export default function App() {
             onClick={() => setTeamModalOpen(true)}
             className="h-14 flex items-center gap-1.5 border-b-2 border-transparent text-[#5B6472] hover:text-[#1C2430] whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <Users className="w-4 h-4 hidden sm:inline" aria-hidden="true" />
+            <Users className="w-4 h-4" aria-hidden="true" />
             <span>Teams{pendingInvites.length > 0 ? ` (${pendingInvites.length})` : ''}</span>
           </button>
         </nav>
 
         {/* Zone 3: Single primary action */}
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           {canEdit && activeProject ? (
-            <button
-              type="button"
+            <TextureButton
+              variant="accent"
+              size="default"
               onClick={() => setDecisionModalState({ open: true })}
-              className="h-9 px-4 rounded-lg bg-[#2F6FED] text-white text-[13px] font-medium hover:bg-[#255CD0] active:shadow-none shadow-[0_1px_2px_rgba(47,111,237,0.2)] flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <BookOpenCheck className="w-3.5 h-3.5 hidden sm:inline" aria-hidden="true" />
+              <BookOpenCheck className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Log decision</span>
-            </button>
+            </TextureButton>
           ) : (
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="h-9 px-3 rounded-lg border border-[#E3E6EB] bg-white text-[13px] font-medium text-[#1C2430] hover:border-[#CBD1DB] whitespace-nowrap shrink-0 cursor-pointer"
-            >
+            <TextureButton variant="minimal" size="default" onClick={handleLogout}>
               Sign out
-            </button>
+            </TextureButton>
           )}
         </div>
       </header>
 
-      {/* Workspace toolbar */}
-      <div className="px-6 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center gap-3 min-w-0 flex-wrap">
+      {/* Workspace toolbar — responsive 2-row compact layout on mobile */}
+      <div className="px-4 sm:px-6 py-2.5 sm:py-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5 shrink-0">
+        <div className="flex items-center justify-between md:justify-start gap-2 sm:gap-3 min-w-0">
           {projects.length > 0 && (
             <select
               aria-label="Active project"
@@ -250,7 +247,7 @@ export default function App() {
                 setActiveProjectId(e.target.value);
                 setSelectedTicketId(null);
               }}
-              className="h-9 px-3 rounded-lg border border-[#E3E6EB] bg-white text-[13px] font-medium text-[#1C2430] hover:border-[#CBD1DB] cursor-pointer max-w-[260px]"
+              className="h-9 px-2.5 sm:px-3 rounded-lg border border-[#E3E6EB] bg-white text-[13px] font-medium text-[#1C2430] hover:border-[#CBD1DB] cursor-pointer flex-1 min-w-0 md:flex-none md:max-w-[260px]"
             >
               {projects.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -261,12 +258,39 @@ export default function App() {
           )}
 
           {effectiveRole === 'viewer' && (
-            <span className="text-[12px] text-[#5B6472]">Read-only viewer</span>
+            <span className="hidden sm:inline text-[12px] text-[#5B6472] whitespace-nowrap">
+              Read-only viewer
+            </span>
           )}
 
+          <div className="flex md:hidden items-center gap-1.5 shrink-0">
+            {activeProject && (
+              <SyncPopover
+                status={status}
+                seq={snapshot?.seq || 0}
+                pendingCount={pendingCount}
+                onlineUserIds={snapshot?.onlineUserIds || []}
+                members={snapshot?.members || []}
+                onDisconnect={disconnect}
+                onReconnect={reconnect}
+              />
+            )}
+            <TextureButton
+              variant="icon"
+              size="icon"
+              onClick={handleLogout}
+              title={`Sign out (${user.name})`}
+              aria-label="Sign out"
+            >
+              <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+            </TextureButton>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 min-w-0">
           {view === 'board' && activeProject && (
-            <>
-              <div className="relative">
+            <div className="grid grid-cols-[1fr_auto] sm:flex items-center gap-2 w-full md:w-auto">
+              <div className="relative min-w-0">
                 <Search
                   className="w-3.5 h-3.5 text-[#5B6472] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
                   aria-hidden="true"
@@ -277,7 +301,7 @@ export default function App() {
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Filter tickets..."
                   aria-label="Filter tickets"
-                  className="h-9 pl-8 pr-3 w-[180px] sm:w-[210px] rounded-lg border border-[#E3E6EB] bg-white text-[13px] text-[#1C2430] placeholder:text-[#86909F] hover:border-[#CBD1DB] focus:border-[#2F6FED] focus:outline-none"
+                  className="h-9 pl-8 pr-3 w-full sm:w-[200px] rounded-lg border border-[#E3E6EB] bg-white text-[13px] text-[#1C2430] placeholder:text-[#86909F] hover:border-[#CBD1DB] focus:border-[#2F6FED] focus:outline-none"
                 />
               </div>
 
@@ -293,59 +317,59 @@ export default function App() {
                 <option value="medium">Medium</option>
                 <option value="low">Low</option>
               </select>
-            </>
-          )}
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          {activeProject && (
-            <SyncPopover
-              status={status}
-              seq={snapshot?.seq || 0}
-              pendingCount={pendingCount}
-              onlineUserIds={snapshot?.onlineUserIds || []}
-              members={snapshot?.members || []}
-              onDisconnect={disconnect}
-              onReconnect={reconnect}
-            />
+            </div>
           )}
 
-          <button
-            type="button"
-            onClick={handleLogout}
-            title={`Sign out (${user.name})`}
-            aria-label="Sign out"
-            className="h-9 px-3 rounded-lg border border-[#E3E6EB] bg-white text-[13px] font-medium text-[#5B6472] hover:text-[#1C2430] hover:border-[#CBD1DB] flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-            <span className="hidden md:inline">{user.name.split(' ')[0]}</span>
-          </button>
+          <div className="hidden md:flex items-center gap-2 shrink-0">
+            {activeProject && (
+              <SyncPopover
+                status={status}
+                seq={snapshot?.seq || 0}
+                pendingCount={pendingCount}
+                onlineUserIds={snapshot?.onlineUserIds || []}
+                members={snapshot?.members || []}
+                onDisconnect={disconnect}
+                onReconnect={reconnect}
+              />
+            )}
+
+            <TextureButton
+              variant="minimal"
+              size="default"
+              onClick={handleLogout}
+              title={`Sign out (${user.name})`}
+              aria-label="Sign out"
+            >
+              <LogOut className="w-3.5 h-3.5 text-[#5B6472]" aria-hidden="true" />
+              <span>{user.name.split(' ')[0]}</span>
+            </TextureButton>
+          </div>
         </div>
       </div>
 
       {/* Main viewport */}
       {!activeProject ? (
-        <div className="flex-1 flex items-center justify-center p-6">
-          <div className="flat-card p-8 max-w-[420px] text-center space-y-4">
+        <div className="flex-1 flex items-center justify-center p-4 sm:p-6 pb-20 md:pb-6">
+          <div className="flat-card p-6 sm:p-8 max-w-[420px] w-full text-center space-y-4">
             <h1 className="text-[18px] font-semibold text-[#1C2430]">No active project</h1>
             <p className="text-[14px] text-[#5B6472]">
               Create a project in one of your teams or accept a pending invite to get started.
             </p>
-            <button
-              type="button"
+            <TextureButton
+              variant="accent"
+              size="default"
               onClick={() => setTeamModalOpen(true)}
-              className="h-9 px-4 rounded-lg bg-[#2F6FED] text-white text-[13px] font-medium hover:bg-[#255CD0] cursor-pointer"
             >
               Open teams &amp; projects
-            </button>
+            </TextureButton>
           </div>
         </div>
       ) : !snapshot ? (
-        <div className="flex-1 px-6 pt-2 flex gap-4 overflow-hidden">
+        <div className="flex-1 px-4 sm:px-6 pt-2 flex gap-4 overflow-hidden">
           {[1, 2, 3].map((i) => (
             <div
               key={i}
-              className="w-[312px] h-[360px] rounded-lg border border-[#E3E6EB] bg-[#F0F2F5]/70 p-3 space-y-2 animate-pulse"
+              className="w-[84vw] max-w-[312px] sm:w-[312px] h-[360px] shrink-0 rounded-lg border border-[#E3E6EB] bg-[#F0F2F5]/70 p-3 space-y-2 animate-pulse"
             >
               <div className="h-5 w-24 rounded bg-[#E3E6EB]" />
               <div className="h-24 rounded-lg bg-white border border-[#E3E6EB]" />
@@ -425,11 +449,48 @@ export default function App() {
         />
       )}
 
+      {/* Mobile thumb-zone bottom navigation */}
+      <nav
+        aria-label="Mobile navigation"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white border-t border-[#E3E6EB] pb-safe"
+      >
+        <div className="grid grid-cols-3 h-14">
+          <button
+            type="button"
+            onClick={() => setView('board')}
+            className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium cursor-pointer ${
+              view === 'board' ? 'text-[#2F6FED]' : 'text-[#5B6472]'
+            }`}
+          >
+            <KanbanSquare className="w-5 h-5" aria-hidden="true" />
+            <span>Board</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setView('decisions')}
+            className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium cursor-pointer ${
+              view === 'decisions' ? 'text-[#2F6FED]' : 'text-[#5B6472]'
+            }`}
+          >
+            <BookOpenCheck className="w-5 h-5" aria-hidden="true" />
+            <span>Decisions</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTeamModalOpen(true)}
+            className="flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-[#5B6472] cursor-pointer"
+          >
+            <Users className="w-5 h-5" aria-hidden="true" />
+            <span>Teams{pendingInvites.length > 0 ? ` (${pendingInvites.length})` : ''}</span>
+          </button>
+        </div>
+      </nav>
+
       {/* Toast */}
       {toast && (
         <div
           role={toast.tone === 'error' ? 'alert' : 'status'}
-          className={`fixed bottom-5 right-5 z-50 max-w-[380px] px-4 py-3 rounded-lg border shadow-[0_10px_28px_rgba(28,36,48,0.14)] flex items-start gap-3 text-[13px] ${
+          className={`fixed bottom-16 md:bottom-5 right-4 left-4 md:left-auto md:right-5 z-50 md:max-w-[380px] px-4 py-3 rounded-lg border shadow-[0_10px_28px_rgba(28,36,48,0.14)] flex items-start gap-3 text-[13px] ${
             toast.tone === 'error'
               ? 'bg-[#FDF2F2] border-[#F3C6C6] text-[#991B1B]'
               : toast.tone === 'success'

@@ -9,6 +9,7 @@ import type {
   User,
 } from '../../shared/types';
 import { api } from '../lib/api';
+import { TextureButton } from './TextureButton';
 
 interface TeamModalProps {
   user: User;
@@ -176,31 +177,32 @@ export function TeamModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C2430]/35 p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1C2430]/35 p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Teams and members"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[780px] max-h-[90vh] bg-white border border-[#E3E6EB] rounded-lg shadow-[0_20px_50px_rgba(28,36,48,0.18)] flex flex-col overflow-hidden"
+        className="w-full max-w-[780px] max-h-[92dvh] sm:max-h-[90vh] bg-white border border-[#E3E6EB] rounded-t-2xl sm:rounded-lg shadow-[0_20px_50px_rgba(28,36,48,0.18)] flex flex-col overflow-hidden pb-safe"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-6 py-4 border-b border-[#E3E6EB]">
-          <div>
+        <div className="sm:hidden w-9 h-1 rounded-full bg-[#D1D6DE] mx-auto mt-2.5" aria-hidden="true" />
+        <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 sm:py-4 border-b border-[#E3E6EB]">
+          <div className="min-w-0">
             <h2 className="text-[16px] font-semibold text-[#1C2430]">Teams &amp; projects</h2>
-            <p className="text-[12px] text-[#5B6472]">
+            <p className="text-[12px] text-[#5B6472] truncate">
               Signed in as {user.name} ({user.email})
             </p>
           </div>
-          <button
-            type="button"
+          <TextureButton
+            variant="icon"
+            size="icon"
             onClick={onClose}
             aria-label="Close teams dialog"
-            className="p-1.5 rounded-lg border border-[#E3E6EB] bg-white text-[#5B6472] hover:text-[#1C2430] cursor-pointer"
           >
             <X className="w-4 h-4" aria-hidden="true" />
-          </button>
+          </TextureButton>
         </div>
 
         <div className="flex-1 overflow-y-auto grid grid-cols-1 md:grid-cols-[220px_1fr]">
@@ -208,12 +210,13 @@ export function TeamModal({
           <div className="p-4 border-b md:border-b-0 md:border-r border-[#E3E6EB] bg-[#F7F8FA]/60 space-y-4">
             <div className="space-y-1">
               <div className="px-2 text-[12px] font-medium text-[#5B6472] mb-1">Your teams</div>
+              <div className="flex md:flex-col gap-1.5 overflow-x-auto md:overflow-visible pb-1 md:pb-0">
               {teams.map((t) => (
                 <button
                   key={t.id}
                   type="button"
                   onClick={() => setSelectedTeamId(t.id)}
-                  className={`w-full px-2.5 py-2 rounded-lg text-left text-[13px] cursor-pointer ${
+                  className={`min-w-[140px] md:min-w-0 md:w-full px-2.5 py-2 rounded-lg text-left text-[13px] shrink-0 cursor-pointer ${
                     t.id === selectedTeamId
                       ? 'bg-white border border-[#E3E6EB] font-medium text-[#1C2430] shadow-[0_1px_2px_rgba(28,36,48,0.04)]'
                       : 'text-[#5B6472] hover:text-[#1C2430] hover:bg-white/60 border border-transparent'
@@ -225,33 +228,38 @@ export function TeamModal({
                   </div>
                 </button>
               ))}
+              </div>
             </div>
 
             <form onSubmit={handleCreateTeam} className="pt-3 border-t border-[#E3E6EB] space-y-2">
               <label htmlFor="new-team" className="block text-[12px] font-medium text-[#5B6472]">
                 New team
               </label>
-              <input
-                id="new-team"
-                type="text"
-                value={newTeamName}
-                onChange={(e) => setNewTeamName(e.target.value)}
-                placeholder="Product Eng"
-                className="w-full h-8 px-2.5 rounded-lg border border-[#E3E6EB] bg-white text-[13px] text-[#1C2430] placeholder:text-[#86909F]"
-              />
-              <button
-                type="submit"
-                disabled={!newTeamName.trim()}
-                className="w-full h-8 px-3 rounded-lg border border-[#E3E6EB] bg-white text-[12px] font-medium text-[#1C2430] hover:border-[#2F6FED] hover:text-[#2F6FED] disabled:opacity-50 flex items-center justify-center gap-1 cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Create team</span>
-              </button>
+              <div className="flex md:flex-col gap-2">
+                <input
+                  id="new-team"
+                  type="text"
+                  value={newTeamName}
+                  onChange={(e) => setNewTeamName(e.target.value)}
+                  placeholder="Product Eng"
+                  className="flex-1 md:w-full h-8 px-2.5 rounded-lg border border-[#E3E6EB] bg-white text-[13px] text-[#1C2430] placeholder:text-[#86909F]"
+                />
+                <TextureButton
+                  type="submit"
+                  variant="minimal"
+                  size="sm"
+                  disabled={!newTeamName.trim()}
+                  className="md:w-full"
+                >
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Create team</span>
+                </TextureButton>
+              </div>
             </form>
           </div>
 
           {/* Right detail panel */}
-          <div className="p-6 space-y-6">
+          <div className="p-4 sm:p-6 space-y-6">
             {pendingInvites.length > 0 && (
               <div className="p-3 rounded-lg border border-[#C6DAF9] bg-[#EEF3FE] space-y-2">
                 <div className="text-[13px] font-medium text-[#1C2430]">
@@ -265,13 +273,14 @@ export function TeamModal({
                     <span className="text-[#1C2430]">
                       Join <strong>{inv.teamName}</strong> as {inv.role}
                     </span>
-                    <button
+                    <TextureButton
                       type="button"
+                      variant="accent"
+                      size="xs"
                       onClick={() => handleAcceptInvite(inv.token)}
-                      className="h-7 px-3 rounded-lg bg-[#2F6FED] text-white text-[12px] font-medium hover:bg-[#255CD0] cursor-pointer"
                     >
                       Accept
-                    </button>
+                    </TextureButton>
                   </div>
                 ))}
               </div>
@@ -350,13 +359,15 @@ export function TeamModal({
                         aria-label="Project key prefix"
                         className="w-full sm:w-[88px] h-9 px-3 rounded-lg border border-[#E3E6EB] bg-white font-mono text-[13px] text-[#1C2430] placeholder:text-[#86909F]"
                       />
-                      <button
+                      <TextureButton
                         type="submit"
+                        variant="accent"
+                        size="default"
                         disabled={!newProjName.trim() || newProjKey.trim().length < 2}
-                        className="h-9 px-3 rounded-lg bg-[#2F6FED] text-white text-[13px] font-medium hover:bg-[#255CD0] disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                        className="w-full sm:w-auto"
                       >
                         Create project
-                      </button>
+                      </TextureButton>
                     </form>
                   )}
                 </div>
@@ -442,12 +453,14 @@ export function TeamModal({
                         <option value="viewer">Viewer (read-only)</option>
                         <option value="owner">Owner</option>
                       </select>
-                      <button
+                      <TextureButton
                         type="submit"
-                        className="h-9 px-3 rounded-lg bg-[#2F6FED] text-white text-[13px] font-medium hover:bg-[#255CD0] whitespace-nowrap cursor-pointer"
+                        variant="accent"
+                        size="default"
+                        className="w-full sm:w-auto"
                       >
                         Send invite
-                      </button>
+                      </TextureButton>
                     </form>
 
                     {invites.length > 0 && (

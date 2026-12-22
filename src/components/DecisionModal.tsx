@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import type { Decision, MutationAction, Ticket, User } from '../../shared/types';
+import { TextureButton } from './TextureButton';
 
 interface DecisionModalProps {
   user: User;
@@ -78,17 +79,18 @@ export function DecisionModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C2430]/35 p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1C2430]/35 p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label={replacingDecision ? `Replace ${replacingDecision.key}` : 'Log decision'}
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[560px] max-h-[90vh] bg-white border border-[#E3E6EB] rounded-lg shadow-[0_20px_50px_rgba(28,36,48,0.18)] flex flex-col overflow-hidden"
+        className="w-full max-w-[560px] max-h-[92dvh] sm:max-h-[90vh] bg-white border border-[#E3E6EB] rounded-t-2xl sm:rounded-lg shadow-[0_20px_50px_rgba(28,36,48,0.18)] flex flex-col overflow-hidden pb-safe"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-6 py-4 border-b border-[#E3E6EB]">
+        <div className="sm:hidden w-9 h-1 rounded-full bg-[#D1D6DE] mx-auto mt-2.5" aria-hidden="true" />
+        <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 sm:py-4 border-b border-[#E3E6EB]">
           <div>
             <h2 className="text-[16px] font-semibold text-[#1C2430]">
               {replacingDecision ? `Replace ${replacingDecision.key}` : 'Log decision'}
@@ -97,17 +99,17 @@ export function DecisionModal({
               Author: {user.name} · Date recorded automatically
             </p>
           </div>
-          <button
-            type="button"
+          <TextureButton
+            variant="icon"
+            size="icon"
             onClick={onClose}
             aria-label="Close decision dialog"
-            className="p-1.5 rounded-lg border border-[#E3E6EB] bg-white text-[#5B6472] hover:text-[#1C2430] cursor-pointer"
           >
             <X className="w-4 h-4" aria-hidden="true" />
-          </button>
+          </TextureButton>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto">
+        <form onSubmit={handleSubmit} className="p-4 sm:p-6 space-y-4 overflow-y-auto">
           {replacingDecision && (
             <div className="p-3 rounded-lg border border-[#E3E6EB] bg-[#F7F8FA] text-[13px] text-[#5B6472]">
               <span className="font-mono text-[#1C2430]">{replacingDecision.key}</span> will be
@@ -202,20 +204,23 @@ export function DecisionModal({
             </div>
           )}
 
-          <div className="pt-2 flex items-center justify-end gap-2">
-            <button
-              type="button"
+          <div className="pt-2 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2">
+            <TextureButton
+              variant="minimal"
+              size="default"
               onClick={onClose}
-              className="h-9 px-4 rounded-lg border border-[#E3E6EB] bg-white text-[13px] font-medium text-[#1C2430] hover:border-[#CBD1DB] cursor-pointer"
+              className="w-full sm:w-auto"
             >
               Cancel
-            </button>
-            <button
+            </TextureButton>
+            <TextureButton
               type="submit"
-              className="h-9 px-4 rounded-lg bg-[#2F6FED] text-white text-[13px] font-medium hover:bg-[#255CD0] cursor-pointer"
+              variant="accent"
+              size="default"
+              className="w-full sm:w-auto"
             >
               {replacingDecision ? 'Save replacement' : 'Log decision'}
-            </button>
+            </TextureButton>
           </div>
         </form>
       </div>
