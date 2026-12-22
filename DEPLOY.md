@@ -1,73 +1,104 @@
-# LedgerBoard — Setup, Deploy & Two-Window Sync Testing
+# LedgerBoard — Free Cloudflare Workers Deployment Guide
 
-LedgerBoard runs locally/in-preview as a full-stack Express + WebSocket + SQLite app (`server.ts`) that mirrors the exact Cloudflare Workers + D1 + per-project SQLite Durable Object architecture included in `/cloudflare/`.
+Your `/cloudflare/` folder is now a **complete** Cloudflare Workers backend with:
+- **Static Assets** serving the built React app (`dist/`) with SPA fallback
+- **D1 (SQLite)** for users, sessions, edge-safe OAuth states, teams, invites, and projects
+- **One SQLite Durable Object per project** (`ProjectDO`) using the **WebSocket Hibernation API**, `mutationId` deduplication, monotonic `seq` replay, fractional ordering, per-field LWW, outdated description conflict preservation, decision log replacements, live role re-checks, and instant disconnect on member removal
+- **GitHub OAuth** + **Email/Password sign-in** (using Web Crypto `PBKDF2-SHA256` — zero native Node dependencies)
 
-## 1. Local & Preview Setup
-
-1. Install dependencies:
-   ```bash
-   npm install
-   ```
-2. Configure environment variables (`.env` locally, or **Settings > Secrets** in AI Studio):
-   - `GITHUB_CLIENT_ID` — GitHub OAuth App Client ID
-   - `GITHUB_CLIENT_SECRET` — GitHub OAuth App Client Secret
-   - `APP_URL` — Public origin URL (injected automatically in AI Studio)
-3. Start the full-stack server (port `3000`):
-   ```bash
-   npm run dev
-   ```
-4. Register these callback URLs in your GitHub OAuth App (**Settings > Developer settings > OAuth Apps**):
-   - Development: `<APP_URL>/auth/callback`
-   - Production: `<PROD_URL>/auth/callback`
-
-Data files are created automatically under `data/`:
-- `data/d1.sqlite` — users, hashed sessions, teams, team members, invites, projects
-- `data/projects/<projectId>.sqlite` — one isolated SQLite database per project (columns, tickets, comments, decisions, decision links, event log, processed `mutationId`s)
+Everything below runs on the **Cloudflare Workers Free plan** (no credit card required for `workers.dev`):
+- Workers + Durable Objects (SQLite): 100,000 requests/day free; hibernating WebSockets don't count toward duration
+- D1 SQLite database: free tier included
 
 ---
 
-## 2. Cloudflare Workers + D1 + Durable Objects Deploy
+## Step 1: Log in to Cloudflare
 
-1. Authenticate with Wrangler:
+Make sure you have a free account at https://dash.cloudflare.com, then run in your project folder:
+
+```bash
+npx wrangler login
+```
+
+---
+
+## Step 2: Create the D1 Database
+
+```bash
+npx wrangler d1 create ledgerboard-d1
+```
+
+Copy the `database_id` printed in the terminal and paste it into `cloudflare/wrangler.toml`:
+
+```toml
+[[d1_databases]]
+binding = "DB"
+database_name = "ledgerboard-d1"
+database_id = "YOUR_COPIED_DATABASE_ID"
+migrations_dir = "migrations"
+```
+
+Apply the database schema to Cloudflare:
+
+```bash
+npx wrangler d1 migrations apply ledgerboard-d1 --remote --config cloudflare/wrangler.toml
+```
+
+*(When prompted to apply `0001_init_d1.sql`, type `y` and press Enter.)*
+
+---
+
+## Step 3: Build & Deploy
+
+```bash
+npm install
+npm run build
+npx wrangler deploy --config cloudflare/wrangler.toml
+```
+
+Wrangler will upload the built frontend + Worker + SQLite Durable Object migration (`v1`) and print your live URL, e.g.:
+
+```
+https://ledgerboard.<your-subdomain>.workers.dev
+```
+
+At this point, **email/password sign-up, teams, Kanban drag-and-drop, real-time WebSocket sync, and decision logs are already live**!
+
+*(Optional)* Pin `APP_URL` in `cloudflare/wrangler.toml` to that exact `https://ledgerboard.<your-subdomain>.workers.dev` URL and re-run `npx wrangler deploy --config cloudflare/wrangler.toml` to lock `Origin` checks to your exact domain.
+
+---
+
+## Step 4: Enable GitHub OAuth (Optional)
+
+1. Go to https://github.com/settings/developers → **OAuth Apps** → **New OAuth App**.
+2. Set:
+   - **Homepage URL:** `https://ledgerboard.<your-subdomain>.workers.dev`
+   - **Authorization callback URL:** `https://ledgerboard.<your-subdomain>.workers.dev/auth/callback`
+3. Store your credentials as encrypted Worker secrets:
    ```bash
-   npx wrangler login
-   ```
-2. Create the D1 database and copy the returned `database_id` into `cloudflare/wrangler.toml`:
-   ```bash
-   npx wrangler d1 create ledgerboard-d1
-   ```
-3. Apply the D1 schema migration:
-   ```bash
-   npx wrangler d1 execute ledgerboard-d1 --file=cloudflare/migrations/0001_init_d1.sql --remote
-   ```
-4. Add OAuth secrets to the Worker:
-   ```bash
-   cd cloudflare
-   npx wrangler secret put GITHUB_CLIENT_ID
-   npx wrangler secret put GITHUB_CLIENT_SECRET
-   ```
-5. Update `APP_URL` in `cloudflare/wrangler.toml` to your Worker domain, build the React frontend, and deploy:
-   ```bash
-   npm run build
-   npx wrangler deploy --config cloudflare/wrangler.toml
+   npx wrangler secret put GITHUB_CLIENT_ID --config cloudflare/wrangler.toml
+   npx wrangler secret put GITHUB_CLIENT_SECRET --config cloudflare/wrangler.toml
    ```
 
 ---
 
-## 3. Two-Window Real-Time Sync Test Checklist
+## Optional: Local Cloudflare Simulation (Before Deploying)
 
-1. **Initial sync**: Open the app in **Window A** and sign in (create an account or continue with GitHub). Open **Window B** signed into the same project (or invite a second email via **Teams > Invite member** and accept in Window B).
-2. **Instant cross-window drag & drop**: Drag a ticket between **To do** and **Doing** in Window A. Confirm it moves immediately in Window A and appears in Window B with zero reload.
-3. **Offline queue & missed-event replay**:
-   - In Window B, click **Live** in the top-right toolbar and choose **Disconnect to test queue**.
-   - Make an edit in Window A (move a ticket, post a comment, or log a decision).
-   - While Window B is **Offline**, add a new ticket in Window B (observe the queued count increment).
-   - Click **Reconnect & replay** in Window B. Confirm missed events from Window A replay and Window B's queued edit syncs to Window A without duplication.
-4. **Description conflict preservation**:
-   - Open the same ticket in both windows.
-   - Edit and save the description in Window A (version increments from `v1` to `v2`).
-   - Save a different description draft in Window B.
-   - Confirm Window B rejects the outdated write, **keeps the user's draft text**, displays the latest saved version, and offers **Overwrite with my draft** or **Load latest**.
-5. **Role check & instant disconnect**:
-   - Invite a second user as **Viewer (read-only)**; confirm edit controls are disabled and server rejects any mutation.
-   - Remove that member from **Teams > Members** while their tab is open; confirm their WebSocket closes immediately (`4003 Removed from team`).
+You can test the exact Workers + D1 + Durable Object stack locally:
+
+```bash
+npm run build
+npx wrangler d1 migrations apply ledgerboard-d1 --local --config cloudflare/wrangler.toml
+npx wrangler dev --config cloudflare/wrangler.toml
+```
+
+---
+
+## Two-Window Sync Verification Checklist
+
+1. Open your deployed URL in **Window A** and create an account (or sign in with GitHub).
+2. Open **Teams**, invite a second email as **Viewer (read-only)**, copy the invite link, and accept it in **Window B** (incognito window or second browser profile).
+3. Drag tickets between columns in Window A → confirm Window B updates live with zero refresh.
+4. In Window B, click **Live → Disconnect to test queue**. Make edits in Window A and Window B, then click **Reconnect & replay** → verify missed events replay and queued edits sync with zero duplicates.
+5. Open the same ticket in both windows, save a description update in Window A, then save a different draft in Window B → confirm Window B rejects the stale write and keeps the user's draft text.
+6. Remove Window B's user from **Teams → Members** → confirm their open WebSocket closes immediately (`4003`).
